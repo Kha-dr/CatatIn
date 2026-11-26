@@ -33,6 +33,13 @@ Setiap token Whisper butuh siklus JS → GPU → `mapAsync` → `argmax` JS → 
 - **Opsi 2:** decode loop penuh di satu modul WASM/C++ tanpa interupsi per-token dari JS.
 - **Opsi 3:** speculative decoding (Tiny memprediksi, Base memverifikasi dalam satu forward pass).
 
+### 5. Staging audio Pass 2 selama bicara (Riset)
+- Saat ini `audio-engine.js` menampung chunk 160 ms di `currentTurnPcm` dan baru mengirim turn utuh ke worker Pass 2 (Transferable `[pcm.buffer]`) setelah VAD menutup turn; Mel + alokasi tensor baru dimulai setelahnya.
+- Ide: begitu VAD `speaking = true`, append tiap chunk ke staging buffer GPU sambil Pass 1 berjalan, sehingga encoder Pass 2 mulai tanpa fase transfer saat turn selesai.
+
+### 6. Ring buffer `SharedArrayBuffer` AudioWorklet ↔ Worker (Riset)
+- Ganti `postMessage` per chunk dengan SPSC ring buffer di atas `SharedArrayBuffer` + `Atomics` (COOP/COEP sudah aktif di `serve.js`).
+
 ---
 
 ## Watch List Dependensi

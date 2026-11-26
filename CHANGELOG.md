@@ -6,6 +6,13 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### Dokumentasi Dirampingkan (Satu Sumber per Topik) ([SELESAI & TERVERIFIKASI])
+- **Dihapus:** `docs/pipeline-bottlenecks.md` (552 baris log progres "Tahap 1–6"; masih menyebut `ScriptProcessorNode` aktif). Dua ide riset yang masih terbuka (staging audio Pass 2 selama bicara, ring buffer `SharedArrayBuffer`) dipindah ke `Rencana.md` §5–6.
+- **`docs/benchmarks.md` jadi satu-satunya sumber angka** (94 → 69 baris), diperbarui ke run `benchmark.html` terbaru (8 opsi, termasuk LiteRT & WebNN-GPU). Klaim lama "WebNN Base RTF 0,487x" dan rekomendasi WebNN untuk perangkat NPU dihapus karena run terbaru menunjukkan NPU WebNN gagal.
+- **README** (266 → 126 baris): bagian spesifikasi 5 engine, tabel ranking, bottleneck Mel, dan watch list duplikat diganti satu tabel 7 engine + tautan.
+- **`docs/architecture.md`** (237 → 190 baris): §6 diperbarui ke 7 adapter dan factory `createPass2Engine()`; §11 (salinan tabel ranking) dihapus.
+- **Verifikasi:** skrip cek tautan & anchor relatif di semua `.md`: 0 rusak; tidak ada skrip `tests/` yang membaca berkas `.md`.
+
 ### Dihapus & Direstrukturisasi (Fokus Web PWA, CLI Dihapus) ([SELESAI & TERVERIFIKASI])
 - **CLI dihapus:** `crates/catetin-cli`, `crates/catetin-core` (termasuk `native/` sherpa-onnx + onnxruntime `.dll`/`.so`, 53 MB), dan `locales/`. Lihat ADR #6 di `DECISIONS.md`.
 - **`crates/catetin-wasm` mandiri:** `resampler.rs`, `vad.rs`, `text.rs` dipindah dari core (`git mv`); dependensi tinggal `log`. `NoiseSuppression` lokal di `vad.rs`; method `sample_rate()` mati dihapus. Workspace satu member; `Cargo.lock` tinggal 2 paket. `catetin.wasm` 110.396 byte, output identik dengan biner sebelum audit (`tests/verify-cleanup-wasm.mjs`).

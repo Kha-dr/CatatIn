@@ -105,34 +105,21 @@ Pass 1 beroperasi di dalam Web Worker terisolasi [`web/src/sherpa/sherpa-transdu
 
 ---
 
-## 6. Pass 2: Engine Hub & 5 Adapter Pluggable
+## 6. Pass 2: Engine Hub & 7 Adapter
 
-Pass 2 bertugas memvalidasi, mengoreksi, dan memfinalisasi teks giliran bicara menggunakan model Whisper. Seluruh adapter mengimplementasikan antarmuka seragam [`Pass2Engine`](../web/src/engines/pass2-interface.js) di bawah koordinator [`Pass2Hub`](../web/src/engines/hub.js):
+Pass 2 memfinalisasi teks giliran bicara dengan Whisper. Semua adapter mengimplementasikan [`Pass2Engine`](../web/src/engines/pass2-interface.js) dan dibuat hanya lewat `createPass2Engine()` di [`hub.js`](../web/src/engines/hub.js) (dipakai juga oleh `readiness.worker.js`). Angka performa: [benchmarks.md](benchmarks.md).
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      Pass2Hub Coordinator                       │
-└────────────────────────────────┬────────────────────────────────┘
-                                 │
-     ┌───────────────────────────┼───────────────────────────┐
-     ▼                           ▼                           ▼
-[Option A: WebGPU]      [Option B: WASM SIMD]      [Option C: WebNN]
-(Compute Shader)         (CPU 8-Threads)           (OS DirectML NPU)
-     │                           │                           │
-     ▼                           ▼                           ▼
-[Option D: Direct ORT]  [Option E: GGML WASM]      [Format Utterance]
-(ONNX INT8 Offline)     (whisper.cpp 1:1 CLI)       (Rust catetin.wasm)
-```
-
-### 6.1. Spesifikasi Detail Kelima Opsi Backend
+### 6.1. Spesifikasi Adapter
 
 | Engine ID | Adapter File | Backend Hardware | Runtime Stack | Format Model & Dtype |
 | :--- | :--- | :--- | :--- | :--- |
 | `webgpu` | [`pass2-webgpu.js`](../web/src/engines/pass2-webgpu.js) | GPU Compute Shader | WebGPU Dawn / DirectX 12 | ONNX Split: FP32 Encoder + Q4 Decoder (`StaticCache`) |
-| `wasm-simd` | [`pass2-wasm-simd.js`](../web/src/engines/pass2-wasm-simd.js) | CPU 8-Core SIMD | ONNX Runtime Web WASM | ONNX Split: FP32 Encoder + Q8 Decoder |
-| `webnn` | [`pass2-webnn.js`](../web/src/engines/pass2-webnn.js) | OS DirectML Native (NPU/GPU) | W3C WebNN API (`navigator.ml`) | ONNX Native DirectML Graph |
-| `direct-ort` | [`pass2-direct-ort.js`](../web/src/engines/pass2-direct-ort.js) | CPU / Direct ORT | ONNX Runtime Web murni | Bobot Lokal INT8 (`base-encoder.int8.onnx`), Split FP32/Q8 |
-| `wasm-ggml` | [`pass2-wasm-ggml.js`](../web/src/engines/pass2-wasm-ggml.js) | CPU SIMD (whisper.cpp) | GGML Bytecode WASM | Biner lokal `ggml-base-id-q8_0.bin`, Split FP32/Q8 |
+| `litert` | [`pass2-litert.js`](../web/src/engines/pass2-litert.js) | GPU (ML Drift) / CPU (XNNPACK) | LiteRT.js 2.6.0 | `.tflite` f32 / i8 (`encode` + `decode` signature) |
+| `wasm-simd` | [`pass2-wasm-simd.js`](../web/src/engines/pass2-wasm-simd.js) | CPU multi-thread SIMD | ONNX Runtime Web WASM | ONNX Split: FP32 Encoder + Q8 Decoder |
+| `direct-ort` | [`pass2-direct-ort.js`](../web/src/engines/pass2-direct-ort.js) | CPU | ONNX Runtime Web langsung | Bobot lokal INT8 `sherpa-onnx-whisper-base` |
+| `wasm-ggml` | [`pass2-wasm-ggml.js`](../web/src/engines/pass2-wasm-ggml.js) | CPU SIMD | whisper.cpp Emscripten | `ggml-base-id-q8_0.bin` / `ggml-small-id-q8_0.bin` |
+| `webnn-gpu` | [`pass2-webnn-gpu.js`](../web/src/engines/pass2-webnn-gpu.js) | GPU DirectML | W3C WebNN (`navigator.ml`) | ONNX FP32 |
+| `webnn` | [`pass2-webnn.js`](../web/src/engines/pass2-webnn.js) | NPU → GPU DirectML | W3C WebNN (`navigator.ml`) | ONNX FP32 encoder + Q4 decoder |
 
 ---
 
@@ -200,38 +187,4 @@ Modul [`web/src/engines/mel-spectrogram.js`](../web/src/engines/mel-spectrogram.
 * **Latensi Ekstraksi Mel**: Terpangkas dari **~1.121 ms** menjadi **7 – 11 ms** (**46,6x lebih cepat**).
 * **Total Latensi Pass 2 (Whisper Tiny WebGPU)**: Turun drastis dari **5.349 ms (RTF 0.874x)** menjadi **2.195 – 2.351 ms (RTF 0.384x)**.
 * **Akurasi Fonemik**: 100% identik dengan teks ground truth (*"Republik Indonesia Jakarta Surabaya"*).
-
----
-
-## 11. Matriks Evaluasi & Ranking Terpisah (Pass 1 vs Pass 2 Mandiri)
-
-Pengujian dilakukan secara komprehensif pada berkas audio nyata [`sample-indonesia-16k.wav`](../web/sample-indonesia-16k.wav) (6.12 detik, 97.903 sampel, 16kHz mono) secara mandiri di Google Chrome:
-
-### 11.1. Evaluasi Pass 1 (Streaming Live ASR)
-Pass 1 dirancang eksklusif untuk menghasilkan teks kata-per-kata secara langsung saat pengguna masih bersuara (tanpa menunggu jeda):
-
-| Tahap (Pass) | Opsi Engine | Model & Ukuran | Backend Hardware | Dtype | Latensi Chunk | TTFT | RTF | Hasil Transkrip | Catatan Kritis |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Pass 1** | **Streaming Transducer** | **Zipformer2 ID (70.9 MB)** | CPU WASM SIMD (1 Core) | INT8 C-ABI | **~31 ms/chunk** | **357.9 ms** | **0.133x** | *"DARI REPUBLIK INDONESIA JAKARTA"* | **Wajib Selalu Aktif**. Nol alokasi VRAM, respons live instan sub-detik. Teks berbentuk kapital tanpa tanda baca (*verbatim raw*), wajib disempurnakan oleh Pass 2. |
-
----
-
-### 11.2. Ranking Mandiri Pass 2 (Turn Finalizer ASR — 10 Kombinasi Terpisah)
-Pass 2 bertugas menghasilkan teks akurat ber-tata bahasa dengan tanda baca saat jeda bicara terdeteksi. Peringkat diurutkan murni berdasarkan performa terukur ($RTF$, latensi, dan kelengkapan teks):
-
-| Peringkat | Tahap | Opsi Engine | Model Whisper | Backend Hardware | Dtype Format | Init (ms) | Decode (ms) | RTF | Teks Hasil Transkripsi Nyata | Catatan Kritis |
-| :---: | :---: | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
-| 🥇 **#1** | **Pass 2** | **Option A (WebGPU)** | **Whisper Tiny (39 MB)** | GPU Compute Shader | Split FP32 / Q4 | 3.995 | **1.982** | **0.324x** | *"Republik Indonesia Jakarta Surabaya"* | **Juara Umum Pass 2**. Berkat WebGPU Mel Extractor WGSL, waktu decode melesat ke sub-2 detik (~3.1x lebih cepat dari audio asli). VRAM hemat 85 MB (`StaticCache`). 100% universal di browser modern. |
-| 🥈 **#2** | **Pass 2** | **Option C (WebNN)** | **Whisper Base (140 MB)** | OS DirectML Native (NPU/GPU) | DirectML Graph | 11.360 | **2.978** | **0.487x** | *"Republik Indonesia Jakarta Surabaya"* | **Model Base Tercepat**. DirectML mengeksekusi subgraf 140MB di level driver OS Windows tanpa overhead per-kernel Mojo IPC Chromium. Butuh flag peramban `#web-machine-learning-neural-network`. |
-| 🥉 **#3** | **Pass 2** | **Option C (WebNN)** | **Whisper Tiny (39 MB)** | OS DirectML Native (NPU/GPU) | DirectML Graph | 8.027 | **3.657** | **0.598x** | *"Republik Indonesia Jakarta Surabaya"* | **Sangat Cepat & Hemat Daya**. Sangat ideal untuk perangkat laptop bertenaga baterai dengan iGPU/NPU Windows DirectML. |
-| **#4** | **Pass 2** | **Option A (WebGPU)** | **Whisper Base (140 MB)** | GPU Compute Shader | Split FP32 / Q4 | 6.715 | **3.912** | **0.639x** | *"Republik Indonesia Jakarta Surabaya"* | **Akurat di WebGPU Universal**. Berhasil menjalankan model Base 140MB di bawah real-time (RTF 0.639x) berkat split-dtype dan akselerasi GPU shader. |
-| **#5** | **Pass 2** | **Option E (GGML WASM)** | **Whisper Tiny (39 MB)** | whisper.cpp CPU SIMD | Split FP32 / Q8 | 6.814 | **4.549** | **0.743x** | *"Republik Indonesia Jakarta, Surabaya. Pancasila."* | **Mesin CPU Tercepat & Paling Lengkap**. Mengadopsi tata memori flat whisper.cpp, menghasilkan transkrip lengkap hingga kata penutup dengan RTF sub-1.0x di CPU. |
-| **#6** | **Pass 2** | **Option B (WASM SIMD)** | **Whisper Tiny (39 MB)** | Multi-Thread CPU SIMD (8 Core) | Split FP32 / Q8 | 6.035 | **5.173** | **0.845x** | *"Republik Indonesia Jakarta, Surabaya. Pancasila."* | **Transkrip Sempurna di WebAssembly**. Output teks 100% utuh beserta tanda baca lengkap. Murni CPU tanpa ketergantungan API grafis peramban. |
-| **#7** | **Pass 2** | **Option D (Direct ORT)** | **Whisper Tiny (39 MB)** | Direct ORT Web (CPU) | Split FP32 / Q8 | 6.480 | **5.290** | **0.865x** | *"Republik Indonesia Jakarta, Surabaya. Pancasila."* | **Eksekusi Lokal Mandiri**. Bypass layer HuggingFace CDN, memetakan bobot lokal INT8 secara deterministik di CPU. |
-| **#8** | **Pass 2** | **Option B (WASM SIMD)** | **Whisper Base (140 MB)** | Multi-Thread CPU SIMD (8 Core) | Split FP32 / Q8 | 13.447 | **8.367** | **1.367x** | *"Pancasila"* | **Acoustic Collapse di CPU**. Bobot 140MB memicu L3 cache thrashing (16-32MB cache CPU terlampaui), menyebabkan hilangnya atensi audio dan truncation kata tunggal. |
-| **#9** | **Pass 2** | **Option D (Direct ORT)** | **Whisper Base (140 MB)** | Direct ORT Web (CPU) | Split FP32 / Q8 | 12.630 | **10.569** | **1.727x** | *"Pancasila"* | **Terlalu Lambat di CPU**. Waktu inferensi 1,7x lebih lambat dari audio asli. Truncation kata terjadi karena saturasi bandwidth DRAM CPU. |
-| **#10** | **Pass 2** | **Option E (GGML WASM)** | **Whisper Base (140 MB)** | whisper.cpp CPU SIMD | Split FP32 / Q8 | 15.521 | **12.664** | **2.070x** | *"Pancasila"* | **Peringkat Terendah / Anti-Pattern**. Waktu decode 12,6 detik untuk audio 6 detik (RTF 2.07x). Dilarang keras digunakan pada CPU peramban. |
-
-> [!NOTE]
-> Laporan pengujian mendalam, metodologi empiris, analisis 4 bottleneck sistemik, dan profil rekomendasi produksi selengkapnya didokumentasikan pada [benchmarks.md](../docs/benchmarks.md).
 
