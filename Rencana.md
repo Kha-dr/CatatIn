@@ -25,11 +25,13 @@ Prinsip aktif dan pekerjaan yang belum dikerjakan. Pekerjaan selesai hanya dicat
 
 - Build CMake Emscripten saat ini memakai `GGML_SYSTEM_ARCH: UNKNOWN` (jalur generik) → decode `RTF 12.985x`. Aktifkan target SIMD/WASM eksplisit pada `ggml-cpu`.
 
-### 3. `pass2-webnn.js`: NPU macet pada graf dinamis
+### 3. `pass2-webnn.js`: NPU macet pada graf dinamis (dipantau)
 
-- NPU DirectML timeout `>180s` / `memory access out of bounds` pada partisi graf dinamis KV-cache Whisper. `webnn-gpu` (FP32) berjalan `RTF 1.280x` hanya saat diuji terisolasi.
-- Dua engine WebNN berbeda konfigurasi (q4 + `freeDimensionOverrides` vs fp32); penggabungan menunggu verifikasi di browser dengan WebNN aktif.
-- `tests/verify-webnn.mjs` gagal pada cek `setTimeout` (timeout warmup sah di `pass2-webnn.js`); perbarui cek atau hapus timeout.
+- WebNN NPU masih dalam pengembangan (Chromium/DirectML) dan ada di Watch List README; engine `webnn` tetap ada sebagai opsi eksperimental yang gagal dengan error eksplisit.
+- Status terakhir: NPU DirectML timeout `>180s` / `memory access out of bounds` pada partisi graf dinamis KV-cache Whisper. `webnn-gpu` (FP32) `RTF 1.280x` saat diuji terisolasi; timeout `>180s` di suite gabungan, kemungkinan kontensi dengan engine sebelumnya (perlu uji terisolasi ulang).
+- Pemicu cek ulang: rilis Chrome stabil baru atau update driver DirectML → jalankan `webnn` di `benchmark.html`.
+- Dua engine WebNN berbeda konfigurasi (q4 + `freeDimensionOverrides` vs fp32); penggabungan menunggu NPU berjalan.
+- `tests/verify-webnn.mjs` gagal pada cek `setTimeout`, padahal itu timeout warmup sah di `pass2-webnn.js`; perbarui cek agar mengizinkannya.
 
 ### 4. LiteRT decode: ukur per step, lalu putuskan
 

@@ -13,7 +13,7 @@
 4. [Panduan Menjalankan Proyek](#panduan-menjalankan-proyek)
 5. [Struktur Proyek](#struktur-proyek)
 6. [Indeks Dokumentasi Teknis](#indeks-dokumentasi-teknis)
-7. [Dependensi Pihak Ketiga](#dependensi-pihak-ketiga)
+7. [Watch List](#watch-list)
 8. [Lisensi](#lisensi)
 
 ---
@@ -133,13 +133,13 @@ catatin/
 
 ---
 
-## Dependensi Pihak Ketiga
+## Watch List
 
-Semua runtime diambil `scripts/fetch-assets.mjs` (versi & sha256 terkunci), tidak di-track git.
+Dependensi yang masih berkembang atau berisiko berubah; dicek ulang tiap rilis Chrome / upstream. Semua runtime diambil `scripts/fetch-assets.mjs` (versi & sha256 terkunci), tidak di-track git.
 
 | Dependensi | Penggunaan | Risiko | Alasan |
 | --- | --- | :---: | --- |
-| **WebNN (`navigator.ml`)** | `pass2-webnn*.js` | 🔴 Tinggi | Butuh flag browser; spesifikasi W3C masih dinamis; backend NPU belum stabil. |
+| **WebNN (`navigator.ml`)** | `pass2-webnn*.js` | 🔴 Tinggi | Masih dalam pengembangan: butuh flag browser, spesifikasi W3C dinamis, backend NPU DirectML belum stabil. Uji ulang `webnn` (NPU) tiap rilis Chrome/driver. |
 | **Transformers.js 3.3.3** | `pass2-webgpu.js`, `pass2-wasm-simd.js`, `pass2-webnn*.js` | 🟡 Terkelola | Di `web/vendor/transformers/`; pantau v4. |
 | **ONNX Runtime Web** | JSEP/WASM | 🟡 Terkelola | Versi ikut Transformers.js 3.3.3. |
 | **LiteRT.js 2.6.0** | `pass2-litert.js` | 🟡 Terkelola | Di `web/vendor/litert/`; varian `i8` ditolak ML Drift WebGPU. |
