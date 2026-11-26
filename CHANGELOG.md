@@ -6,6 +6,14 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### Uji Readiness Onboarding: Audio Nyata & Idle Timeout; Filter Loop Subkata ([SELESAI & TERVERIFIKASI di Chrome 158])
+- **Audio uji nyata:** `testHardware(modelName, onProgress, pcm16k)` (`pass2-interface.js`) kini wajib menerima PCM; `loadReadinessPcm()` (`hub.js`) memuat `sample-indonesia-16k.wav` (cek mono/16 kHz/PCM16, error eksplisit bila gagal) untuk jalur worker dan non-worker. Sebelumnya 0,5 s hening + `maxNewTokens: 16`: biaya encoder jendela tetap dibagi 0,5 s → RTF 5 – 24x, peringatan "Hardware terlalu lambat" selalu muncul dan gating ke Base tak pernah jalan. Kini (Chrome 158): `wasm-simd` Tiny 1,27x, `direct-ort` Base 2,99x, `webgpu` Tiny 0,41 – 0,53x (1,45x pada run pertama setelah browser restart, cache shader dingin). Parameter `language` / juggling argumen dihapus (pemanggil tidak pernah memakainya).
+- **Idle timeout readiness:** `runModelTestInWorker()` menghentikan worker bila tidak ada pesan `PROGRESS` selama 180 s dan melaporkan "Tidak ada progres > 180s (engine macet)". WebNN NPU dua kali macet tanpa error (onboarding menunggu > 8 menit, browser sempat restart). Timer di-reset tiap progres sehingga unduhan model lambat tidak terpotong (timeout total sempat dicoba dan memotong unduhan pertama). Terverifikasi: `webnn` dihentikan di detik 206, onboarding lanjut dan selesai.
+- **`READINESS_SCHEMA_VERSION`** → `catetin-hw-v2`: profil lama (metrik hening) diabaikan dan uji diulang.
+- **`sw.js`:** `sample-indonesia-16k.wav` masuk `ASSETS` (onboarding offline); cache `catetin-pwa-v19`.
+- **`cleanRepetitiveLoops()`** (`audio-engine.js`): segmen yang berulang ≥ 3× setelah tanda hubung diringkas (`"Bantaka-taka-taka-…"` → `"Bantaka"`); reduplikasi `"kata-kata"` tetap.
+- **`tests/verify-grade-s-a-b.mjs`:** cek import `createPass2Engine` di `readiness.worker.js` kini regex (import menambah `loadReadinessPcm`). Semua suite Node lulus.
+
 ### Uji Chrome 158 (chrome-devtools MCP); Uji Readiness Tidak Lagi Menggantung ([SELESAI & TERVERIFIKASI di Chrome])
 - **`index.html` end-to-end:** `getUserMedia` diganti stream dari `sample-indonesia-16k.wav` (initScript), sisanya kode asli. DSP AudioWorklet (48 kHz → 16 kHz, VAD, utterance), Pass 1 sherpa dari `web/vendor/sherpa/`, `catetin.wasm`, dan Pass 2 `wasm-simd` berjalan: "Republik Indonesia Jakarta Surabaya" + "Pancasila.", RTF 1,15x. Jeda dan Stop selesai ~100 ms dan mem-flush utterance ke antrean; tidak ada `onprocessorerror` atau error konsol selain peringatan ORT.
 - **`benchmark.html` per engine** (angka: docs/benchmarks.md §3.1): `wasm-ggml` build baru RTF 0,278x (dari 12,985x), `litert` WebGPU 0,277x, `webnn-gpu` 0,716x, `webnn` NPU gagal.

@@ -97,7 +97,7 @@ const readinessWorkerSrc = fs.readFileSync(path.join(projectRoot, 'web/src/worke
 const hubSrc = fs.readFileSync(path.join(projectRoot, 'web/src/engines/hub.js'), 'utf8');
 
 // readiness.worker.js memakai factory tunggal createPass2Engine dari hub.js
-const workerUsesHubFactory = readinessWorkerSrc.includes("import { createPass2Engine } from '../engines/hub.js'");
+const workerUsesHubFactory = /import \{[^}]*\bcreatePass2Engine\b[^}]*\} from '\.\.\/engines\/hub\.js'/.test(readinessWorkerSrc);
 const hasDirectOrtInWorker = workerUsesHubFactory && hubSrc.includes("case 'direct-ort':") && hubSrc.includes('Pass2DirectOrtEngine');
 const hasWebNnInWorker = workerUsesHubFactory && hubSrc.includes("case 'webnn':") && hubSrc.includes('Pass2WebNnEngine');
 const hubUsesWorkerForDirectOrt = hubSrc.includes("this.runModelTestInWorker(engineId, 'Xenova/whisper-base'");

@@ -1,7 +1,7 @@
 // engines/pass2-interface.js - Unified Contract for Pass 2 ASR Finalizer Engines
 // Defines the strict interface implemented by WebGPU, WASM SIMD, and WebNN backends.
 
-export const READINESS_SCHEMA_VERSION = 'catetin-hw-v1';
+export const READINESS_SCHEMA_VERSION = 'catetin-hw-v2';
 
 export function resolveWhisperLanguage(lang) {
   if (lang === 'id') return 'indonesian';
@@ -57,8 +57,12 @@ export class Pass2Engine {
     this.isReady = false;
   }
 
-  // Uji kesiapan hardware dengan micro-inference 0.5 detik audio (8.000 sampel @ 16kHz)
-  async testHardware(modelName = 'Xenova/whisper-tiny', language = 'id', dummyPcm = null) {
+  // Uji kesiapan hardware pada ucapan nyata (pcm16k = sample-indonesia-16k.wav, lihat loadReadinessPcm di hub.js).
+  // Audio pendek/hening tidak representatif: encoder Whisper memproses jendela tetap, jadi RTF jadi berlipat.
+  async testHardware(modelName, onProgress, pcm16k) {
+    if (!(pcm16k instanceof Float32Array) || pcm16k.length === 0) {
+      throw new Error('testHardware butuh PCM 16 kHz (Float32Array) dari loadReadinessPcm().');
+    }
     if (!this.available) {
       return {
         engineId: this.id,
@@ -73,34 +77,15 @@ export class Pass2Engine {
       };
     }
 
-    let actualLang = 'id';
-    let onProgress = null;
-    let pcmInput = dummyPcm;
-
-    if (typeof language === 'function') {
-      onProgress = language;
-      actualLang = 'id';
-    } else if (typeof language === 'string') {
-      actualLang = language;
-    }
-
-    if (typeof dummyPcm === 'function') {
-      onProgress = dummyPcm;
-      pcmInput = null;
-    }
-
-    const pcm = pcmInput instanceof Float32Array && pcmInput.length > 0
-      ? pcmInput
-      : new Float32Array(8000);
-    const audioDurationS = pcm.length / 16000;
+    const audioDurationS = pcm16k.length / 16000;
 
     const tInit0 = performance.now();
     try {
-      await this.init(modelName, actualLang, onProgress);
+      await this.init(modelName, 'id', onProgress);
       const initMs = Math.round(performance.now() - tInit0);
 
       const tDec0 = performance.now();
-      await this.transcribe(pcm, { language: actualLang, maxNewTokens: 16 });
+      await this.transcribe(pcm16k, { language: 'id' });
       const decodeMs = Math.round(performance.now() - tDec0);
       const rtf = Number((decodeMs / (audioDurationS * 1000)).toFixed(3));
 

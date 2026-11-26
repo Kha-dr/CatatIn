@@ -443,6 +443,8 @@ export class AudioEngine {
   // Truncate runaway repetition loops in Whisper output (e.g. "kata, kata, kata...")
   cleanRepetitiveLoops(text) {
     if (!text || typeof text !== 'string') return '';
+    // Sub-word loops inside one token: "Bantaka-taka-taka" -> "Bantaka". Reduplication ("kata-kata") has one repeat and stays.
+    text = text.replace(/(\S+?)(?:-\1){2,}/giu, '$1');
     const words = text.trim().split(/\s+/);
     if (words.length < 4) return text.trim();
 

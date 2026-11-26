@@ -9,6 +9,27 @@ import { Pass2DirectOrtEngine } from './pass2-direct-ort.js';
 import { Pass2WasmGgmlEngine } from './pass2-wasm-ggml.js';
 import { Pass2LiteRtEngine } from './pass2-litert.js';
 
+// Longest legitimate silent stretch observed: WebNN graph compile, ~60 s (Chrome 158).
+const READINESS_IDLE_TIMEOUT_MS = 180000;
+
+// Readiness test audio: 6.1 s of real Indonesian speech (same sample as benchmark.html).
+export async function loadReadinessPcm() {
+  const url = new URL('../../sample-indonesia-16k.wav', import.meta.url);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Gagal memuat audio uji readiness (${res.status}): ${url}`);
+  const view = new DataView(await res.arrayBuffer());
+  const channels = view.getUint16(22, true);
+  const sampleRate = view.getUint32(24, true);
+  const bits = view.getUint16(34, true);
+  if (channels !== 1 || sampleRate !== 16000 || bits !== 16) {
+    throw new Error(`Audio uji readiness harus mono 16 kHz PCM16 (didapat ${channels} ch, ${sampleRate} Hz, ${bits} bit).`);
+  }
+  const n = Math.floor((view.byteLength - 44) / 2);
+  const pcm = new Float32Array(n);
+  for (let i = 0; i < n; i++) pcm[i] = view.getInt16(44 + i * 2, true) / 32768;
+  return pcm;
+}
+
 export function createPass2Engine(engineId) {
   switch (engineId) {
     case 'wasm-simd':
@@ -104,7 +125,7 @@ export class Pass2Hub {
     if (typeof Worker === 'undefined') {
       try {
         const engine = this.createEngineInstance(engineId);
-        return await engine.testHardware(modelName, onProgress);
+        return await engine.testHardware(modelName, onProgress, await loadReadinessPcm());
       } catch (err) {
         return {
           engineId,
@@ -136,8 +157,25 @@ export class Pass2Hub {
       const finish = (result) => {
         if (settled) return;
         settled = true;
+        clearTimeout(idleTimer);
         terminate();
         resolve(result);
+      };
+
+      // Idle timeout, reset by every PROGRESS message: a slow model download keeps reporting progress,
+      // a hung engine (seen: WebNN NPU on DirectML, Chrome 158) goes silent and would block onboarding forever.
+      let idleTimer = null;
+      const armIdleTimer = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => finish({
+          engineId,
+          model: modelName,
+          supported: false,
+          initMs: 0,
+          decodeMs: 0,
+          rtf: Infinity,
+          error: `Tidak ada progres > ${READINESS_IDLE_TIMEOUT_MS / 1000}s (engine macet)`
+        }), READINESS_IDLE_TIMEOUT_MS);
       };
 
       try {
@@ -158,6 +196,7 @@ export class Pass2Hub {
       worker.onmessage = (e) => {
         const data = e.data || {};
         if (data.type === 'PROGRESS') {
+          armIdleTimer();
           if (typeof onProgress === 'function') {
             try {
               onProgress(data.message);
@@ -192,6 +231,7 @@ export class Pass2Hub {
         });
       };
 
+      armIdleTimer();
       worker.postMessage({ type: 'TEST_MODEL', engineId, modelName });
     });
   }
