@@ -29,10 +29,10 @@ jobs:
       - name: Build catetin.wasm (Docker)
         run: docker build --target export --output web/ .
 
-      # CATETIN_PREBUILT_URL: repo variable, base URL of our own whisper.cpp build (whisper.js, whisper.wasm).
+      - name: Build whisper.cpp wasm (Docker)
+        run: docker build --target whisper-export --output web/vendor/whisper-cpp .
+
       - name: Fetch pinned third-party runtimes
-        env:
-          CATETIN_PREBUILT_URL: ${{ vars.CATETIN_PREBUILT_URL }}
         run: node scripts/fetch-assets.mjs vendor
 
       - name: Package web bundle

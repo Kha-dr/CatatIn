@@ -6,6 +6,17 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### whisper.cpp Dibangun dari Source; `wasm-ggml` ~10–15x Lebih Cepat di Node ([SELESAI & TERVERIFIKASI di Node; uji Chrome belum])
+- **Build reprodusibel:** Dockerfile target `whisper-export` (emsdk `6.0.13`, whisper.cpp `v1.9.5` dikunci tag + commit `d1be6fde`, flag tercatat) menghasilkan `web/vendor/whisper-cpp/whisper.{js,wasm}`. `CATETIN_PREBUILT_URL` kini hanya untuk dua model `ggml-*-id`; `release.yml` membangun whisper.cpp sendiri.
+- **Kernel SIMD WASM ggml:** toolchain Emscripten melaporkan `CMAKE_SYSTEM_PROCESSOR=x86`, sehingga `arch/wasm/quants.c` tidak ikut dikompilasi; dibetulkan lewat `-DEMSCRIPTEN_SYSTEM_PROCESSOR=wasm32` (build gagal bila berkas itu tidak ada). Terukur: tanpa dampak berarti (26,7 s vs 27,0 s) karena bukan bottleneck.
+- **Bottleneck sebenarnya:** `whisper_get_timings` menunjukkan encoder 22,9 s dari 23,8 s (decode 49 ms) — encoder selalu memproses jendela 30 s. `audio_ctx` kini mengikuti durasi turn (50 posisi/detik + 64, kelipatan 64, maks 1500) dan `flash_attn` dimatikan (lebih cepat di WASM: 1,6–2,6 s vs 2,8–3,2 s). Sampel 6 s: RTF ~4,4x → ~0,4–0,8x; teks identik dengan jendela penuh pada klip 3 s, 6 s, dan 9 s.
+- **Bug ABI diperbaiki:** JS lama memanggil `_whisper_full_default_params(0)` — fungsi yang mengembalikan struct by value, sehingga struct ditulis ke alamat memori 0 dan `language` tidak pernah di-set (default `"en"` untuk audio Indonesia). Shim C baru `whisper-wasm/catetin_whisper.c` (`catetin_whisper_init`, `catetin_whisper_transcribe`) menyusun parameter di C; bahasa, thread (4 = pool), dan `audio_ctx` kini benar-benar dipakai.
+- **Profil:** `transcribe()` mengembalikan `decodeProfile` dari timing whisper.cpp (`audioCtx`, `encodeMs`, `decodeMs`, `sampleMs`, `batchdMs`, `promptMs`).
+- **`tests/verify-webnn.mjs`:** cek "Zero Fake Timers" kini mengizinkan `setTimeout` hanya sebagai timeout guard (callback cuma `reject(new Error(...))` + ada `clearTimeout`); timer progres palsu tetap gagal (diuji dengan injeksi). Suite kini lulus.
+- **`tests/verify-wasm-ggml.mjs`:** simbol C-ABI baru + uji end-to-end engine asli pada sampel (teks benar, `audioCtx` 384, timing terbaca; RTF 0,76).
+- **`tests/verify-audio-worklet.mjs`:** kini keluar eksplisit (`process.exit(0)`); sebelumnya port worklet yang sengaja dibiarkan terbuka menahan event loop Node sampai timeout.
+- **Verifikasi:** `verify-wasm-ggml`, `verify-webnn`, `verify-grade-s-a-b`, `verify-speaker-diarization`, `verify-direct-ort`, `verify-audio-worklet --parity 3839857` (8/8), `bench-unit1`, `bench-unit3` lulus. Build lama vs baru di Node pada `ggml-base-id-q8_0.bin` + sampel 6 s: teks identik.
+
 ### DSP Audio Pindah ke AudioWorklet & Profil Decode LiteRT ([SELESAI & TERVERIFIKASI di Node; uji Chrome belum])
 - **DSP keluar dari main thread:** `audio-capture.worklet.js` kini memegang satu instans `catetin.wasm` per stream (bytes via `processorOptions`) dan menjalankan resample → RMS → segmenter + potong turn 4,5 s di audio thread; main thread hanya menerima pesan `frame` (`rms`, `speaking`, `durationS`, PCM 16k saat bicara, `utterances`) dengan buffer ter-transfer. `audio-engine.js` hanya mengurus kepemilikan turn, callback, dan helper teks (`isHallucination`, `formatUtterance`).
 - **API async:** `flushUtterance()`, `pause()`, `stopSession()`, `_removeTabAudio()` kini async (flush = round-trip ke worklet); `app.js` meng-`await` `stopSession()` dan `pause()` sehingga utterance terakhir tiba sebelum `resetSpeakers()`.

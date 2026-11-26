@@ -54,7 +54,7 @@ Angka run sebelumnya (5 engine, termasuk klaim WebNN Base RTF 0,487x) sudah tida
 
 ### 4.4. Whisper Base di CPU WASM
 * `wasm-simd` Base: RTF hingga 7,5x dan output terpotong ("Pancasila"). Bobot 140 MB melebihi cache L3 → decode dibatasi DRAM.
-* `wasm-ggml` Base tetap akurat penuh tetapi RTF ~13x pada build generik.
+* `wasm-ggml` Base tetap akurat penuh tetapi RTF ~13x pada build lama. Build baru (Dockerfile `whisper-export`, `audio_ctx` sesuai durasi, `flash_attn` off) di Node: RTF ~0,76 dengan teks identik; angka Chrome menyusul (Rencana #5).
 
 ---
 
@@ -65,5 +65,5 @@ Angka run sebelumnya (5 engine, termasuk klaim WebNN Base RTF 0,487x) sudah tida
 | Default | `webgpu` + Whisper Tiny | Tanpa flag, RTF < 0,7x, output benar. |
 | Tercepat (WebGPU tersedia) | `litert` WebGPU + Tiny f32 `.tflite` | RTF ~0,3x; init ~17 s. |
 | Tanpa WebGPU | `wasm-simd` + Whisper Tiny | Murni CPU, RTF ~1,0x – 1,5x, tanda baca lengkap. |
-| Akurasi maksimal, bukan real-time | `wasm-ggml` + Base Q8_0 | Transkrip terlengkap, RTF ~13x. |
+| Akurasi maksimal | `wasm-ggml` + Base Q8_0 | Transkrip terlengkap; build lama RTF ~13x, build baru ~0,76 di Node (ukur ulang di Chrome). |
 | Jangan dipakai | `webnn` NPU; Base di `wasm-simd` / `direct-ort` | Gagal / output terpotong. |

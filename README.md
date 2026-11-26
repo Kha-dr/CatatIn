@@ -59,7 +59,7 @@ Semua engine dibuat lewat `createPass2Engine()` di [`web/src/engines/hub.js`](we
 | `litert`     | `pass2-litert.js`     | LiteRT.js WebGPU (ML Drift) / WASM (XNNPACK), `.tflite` | Tercepat (f32)           |
 | `wasm-simd`  | `pass2-wasm-simd.js`  | ONNX Runtime WASM SIMD multi-thread                     | CPU tanpa WebGPU         |
 | `direct-ort` | `pass2-direct-ort.js` | ONNX Runtime Web langsung, Whisper Base INT8 lokal      | Aktif                    |
-| `wasm-ggml`  | `pass2-wasm-ggml.js`  | whisper.cpp WASM, `ggml-*-id-q8_0.bin`                  | Akurat, lambat           |
+| `wasm-ggml`  | `pass2-wasm-ggml.js`  | whisper.cpp v1.9.5 WASM SIMD, `ggml-*-id-q8_0.bin`      | Paling akurat            |
 | `webnn-gpu`  | `pass2-webnn-gpu.js`  | WebNN DirectML GPU FP32                                 | Eksperimental            |
 | `webnn`      | `pass2-webnn.js`      | WebNN DirectML NPU → GPU                                | Eksperimental, NPU gagal |
 
@@ -76,7 +76,7 @@ WebNN butuh flag `chrome://flags/#web-machine-learning-neural-network` (atau `ed
 node scripts/fetch-assets.mjs            # atau: vendor | models
 ```
 
-Tidak ada berkas pihak ketiga di git. Build sendiri tanpa sumber publik (`whisper.js`, `whisper.wasm`, `ggml-*-id-q8_0.bin`) diambil dari `CATETIN_PREBUILT_URL` (URL https atau folder lokal) bila belum ada. Model disajikan `serve.js` pada `/models/…`.
+Tidak ada berkas pihak ketiga di git. `ggml-*-id-q8_0.bin` (tanpa sumber publik) diambil dari `CATETIN_PREBUILT_URL` (URL https atau folder lokal) bila belum ada. `whisper.js`/`whisper.wasm` dibangun dari source (langkah 3). Model disajikan `serve.js` pada `/models/…`.
 
 ### 2. Jalankan server lokal
 
@@ -87,11 +87,14 @@ node scripts/serve.js
 
 Buka `http://localhost:8085`. Benchmark: `http://localhost:8085/benchmark.html`.
 
-### 3. Build `catetin.wasm` (Docker, tanpa toolchain lokal)
+### 3. Build WASM sendiri (Docker, tanpa toolchain lokal)
 
 ```bash
-# clippy -D warnings + cargo test + build wasm32, hasil ditulis ke web/catetin.wasm
+# catetin.wasm: clippy -D warnings + cargo test + build wasm32 -> web/catetin.wasm
 docker build --target export --output web/ .
+
+# whisper.cpp v1.9.5 (emsdk 6.0.13, WASM SIMD) + shim whisper-wasm/catetin_whisper.c -> engine wasm-ggml
+docker build --target whisper-export --output web/vendor/whisper-cpp .
 ```
 
 ### 4. Verifikasi
@@ -116,7 +119,8 @@ catatin/
 ├── scripts/               # serve.js, fetch-assets.mjs
 ├── tests/                 # Skrip verifikasi whitebox & benchmark Node
 ├── docs/                  # architecture.md, benchmarks.md
-├── Dockerfile             # Build catetin.wasm
+├── whisper-wasm/          # shim C whisper.cpp untuk engine wasm-ggml
+├── Dockerfile             # Build catetin.wasm & whisper.cpp wasm
 ├── DECISIONS.md           # ADR
 ├── Rencana.md             # Backlog & riset aktif
 └── CHANGELOG.md

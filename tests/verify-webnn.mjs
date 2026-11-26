@@ -48,8 +48,17 @@ async function runVerification() {
     const hasMathRandom = webnnCode.includes('Math.random()');
     recordCheck(results.gate1, 'Zero Fake Telemetry (no Math.random())', !hasMathRandom, hasMathRandom ? 'Ditemukan Math.random()' : 'Bebas Math.random()');
 
-    const hasSetTimeout = /setTimeout\s*\(/.test(webnnCode);
-    recordCheck(results.gate1, 'Zero Fake Timers (no setTimeout)', !hasSetTimeout, hasSetTimeout ? 'Ditemukan setTimeout' : 'Bebas setTimeout');
+    // Fake timers (simulated delay/progress) are banned. A timeout guard is allowed only if its
+    // callback just rejects with an Error and the timer is cleared with clearTimeout.
+    const timerCalls = [...webnnCode.matchAll(/setTimeout\s*\(/g)].map((m) => webnnCode.slice(m.index, m.index + 160));
+    const fakeTimers = timerCalls.filter((c) => !/^setTimeout\s*\(\s*\(\)\s*=>\s*\{\s*reject\(\s*new Error\(/.test(c));
+    const timersCleared = timerCalls.length === 0 || /clearTimeout\s*\(/.test(webnnCode);
+    recordCheck(
+      results.gate1,
+      'Zero Fake Timers (setTimeout hanya sebagai timeout guard yang reject + clearTimeout)',
+      fakeTimers.length === 0 && timersCleared,
+      `${timerCalls.length} setTimeout, ${fakeTimers.length} bukan guard, clearTimeout ${timersCleared ? 'ada' : 'TIDAK ada'}`
+    );
 
     const hasDummyString = /text:\s*['"](?:halo|test|testing|sample|dummy|mock)['"]/i.test(webnnCode);
     recordCheck(results.gate1, 'Zero Dummy Strings (no mock text)', !hasDummyString, hasDummyString ? 'Ditemukan dummy string' : 'Bebas dummy string');

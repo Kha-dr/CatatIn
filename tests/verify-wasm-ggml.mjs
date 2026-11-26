@@ -55,8 +55,8 @@ async function runVerification() {
 
     // C-ABI calls
     const cAbiFunctions = [
-      '_whisper_init_from_buffer',
-      '_whisper_full',
+      '_catetin_whisper_init',
+      '_catetin_whisper_transcribe',
       '_whisper_full_n_segments',
       '_whisper_full_get_segment_text',
       '_whisper_free'
@@ -220,12 +220,28 @@ async function runVerification() {
         `isReady: ${engine.isReady}`
       );
     } else {
-      recordCheck(
-        results.gate3,
-        'Biner web/vendor/whisper-cpp/whisper.js sudah ada (melewati pengujian uncompiled)',
-        true,
-        'Binary sudah terkompilasi di disk'
-      );
+      // End-to-end: real whisper.cpp build + real model on the sample clip.
+      const wav = fs.readFileSync(path.resolve(projectRoot, 'web/sample-indonesia-16k.wav'));
+      let off = 12, pcm = null;
+      while (off < wav.length) {
+        const id = wav.toString('ascii', off, off + 4), size = wav.readUInt32LE(off + 4);
+        if (id === 'data') {
+          pcm = new Float32Array(size / 2);
+          for (let i = 0; i < pcm.length; i++) pcm[i] = wav.readInt16LE(off + 8 + i * 2) / 32768;
+          break;
+        }
+        off += 8 + size;
+      }
+      await engine.init('Xenova/whisper-base', 'id');
+      const res = await engine.transcribe(pcm, { language: 'id' });
+      await engine.dispose();
+      const p = res.decodeProfile || {};
+      recordCheck(results.gate3, 'transcribe sampel menghasilkan "republik indonesia jakarta surabaya"',
+        /republik indonesia jakarta surabaya/i.test(res.text), `text: "${res.text}"`);
+      recordCheck(results.gate3, 'audio_ctx dipangkas sesuai durasi (< 1500)',
+        p.audioCtx > 0 && p.audioCtx < 1500, `audioCtx: ${p.audioCtx}`);
+      recordCheck(results.gate3, 'timings whisper.cpp terbaca (encodeMs > 0)',
+        p.encodeMs > 0, `encodeMs: ${p.encodeMs}, decodeMs: ${p.decodeMs}, latencyMs: ${res.latencyMs}, rtf: ${res.rtf}`);
     }
   } catch (err) {
     recordCheck(results.gate3, 'Honest uncompiled binary check execution', false, err.message);

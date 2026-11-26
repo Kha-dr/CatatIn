@@ -6,7 +6,7 @@
 //   'https://...'                    upstream file, used as-is
 //   { url, upstream, edits }         upstream file (sha256 `upstream`), then exact string edits
 //   { archive, member, edits? }      file inside a pinned release archive
-//   { prebuilt }                     our own build output with no public source: taken from
+//   { prebuilt }                     files with no public source (the two ggml-*-id models): taken from
 //                                    `${CATETIN_PREBUILT_URL}/<prebuilt>` (https URL or local folder)
 // The final file must always match the listed sha256.
 import fs from 'node:fs';
@@ -67,9 +67,8 @@ const GROUPS = {
     ['web/vendor/litert/wasm/litert_wasm_threaded_internal.wasm', `${LRT}/wasm/litert_wasm_threaded_internal.wasm`, '625f55564e869e7bb4d8a14d12ea382868f4ad32555f0f670b94422822611120'],
     ['web/vendor/sherpa/sherpa-onnx-asr.js', 'https://cdn.jsdelivr.net/gh/k2-fsa/sherpa-onnx@v1.13.7/wasm/asr/sherpa-onnx-asr.js', 'd51ae8e8b756ee5e53423ffada0c9702973f154f561aca7984fe0b12f4060178'],
     ['web/vendor/sherpa/sherpa-onnx-wasm-main-asr.js', { archive: 'sherpa', member: 'sherpa-onnx-wasm-main-asr.js', edits: SHERPA_GLUE_EDITS }, 'fcb8b883eeca9b1b64322a84dc03552589b8f6571b97c015be82b2186f6274f4'],
-    ['web/vendor/sherpa/sherpa-onnx-wasm-main-asr.wasm', { archive: 'sherpa', member: 'sherpa-onnx-wasm-main-asr.wasm' }, 'd0c15c3042fd61ca2a158a1eeb8b8c2099201f7580945efc8f729d2830cf746d'],
-    ['web/vendor/whisper-cpp/whisper.js', { prebuilt: 'whisper.js' }, '40aff0556d263acc0727b9be5578a2242839c6226d1ce7d5b0175a5db9122431'],
-    ['web/vendor/whisper-cpp/whisper.wasm', { prebuilt: 'whisper.wasm' }, '35c222ca717c9f96d6858757243e57dfa8145d71ba412b40d68bc5fef145381a']
+    ['web/vendor/sherpa/sherpa-onnx-wasm-main-asr.wasm', { archive: 'sherpa', member: 'sherpa-onnx-wasm-main-asr.wasm' }, 'd0c15c3042fd61ca2a158a1eeb8b8c2099201f7580945efc8f729d2830cf746d']
+    // web/vendor/whisper-cpp/whisper.{js,wasm}: built from source by the Dockerfile `whisper-export` target.
   ],
   models: [
     ['models/sherpa-onnx-streaming-zipformer2-id/encoder.onnx', `${Z2}/encoder-iter-100000-avg-15-chunk-32-left-256.int8.onnx`, '3a6f85f5d199ad0d495562988af017a75d4ae81b51126db240d959b065d6eaad'],

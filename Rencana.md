@@ -15,15 +15,14 @@ Prinsip aktif dan pekerjaan yang belum dikerjakan. Pekerjaan selesai hanya dicat
 
 ## Backlog
 
-### 1. Reproducibilitas runtime `.wasm`
+### 1. Asal model `ggml-*-id-q8_0.bin`
 
-- `web/vendor/whisper-cpp/whisper.{js,wasm}` (build Emscripten sendiri, flag tidak tercatat) tidak bisa dibangun ulang dari repo. Rilis CI butuh repo variable `CATETIN_PREBUILT_URL` (mis. aset GitHub release) yang memuat `whisper.js`, `whisper.wasm`, dan kedua `ggml-*-id-q8_0.bin`; sha256 dikunci di `scripts/fetch-assets.mjs`.
-- Ideal: Dockerfile `emscripten/emsdk` untuk whisper.cpp dengan versi upstream & flag terkunci.
-- `models/ggml-base-id-q8_0.bin` dan `ggml-small-id-q8_0.bin`: asal & lisensi tidak tercatat. Bukan `ggerganov/whisper.cpp` `ggml-{base,small}-q8_0.bin` (beda isi sejak byte 59, +17 byte). Catat checkpoint sumber + perintah konversi/kuantisasi, atau ganti dengan model ber-sumber jelas.
+- `models/ggml-base-id-q8_0.bin` dan `ggml-small-id-q8_0.bin`: asal & lisensi tidak tercatat. Bukan `ggerganov/whisper.cpp` `ggml-{base,small}-q8_0.bin` (beda isi sejak byte 59, +17 byte). Satu-satunya berkas yang masih butuh `CATETIN_PREBUILT_URL`.
+- Langkah: bandingkan akurasi dengan `ggml-{base,small}-q8_0.bin` stok (MIT) di sampel Indonesia. Bila setara → ganti ke stok. Bila `-id` jelas lebih baik → konversi + kuantisasi checkpoint Indonesia yang terdokumentasi di stage Docker `whisper-builder`, langkah tercatat.
 
-### 2. `pass2-wasm-ggml.js`: target SIMD eksplisit
+### 2. (selesai) whisper.cpp reprodusibel & cepat
 
-- Build CMake Emscripten saat ini memakai `GGML_SYSTEM_ARCH: UNKNOWN` (jalur generik) → decode `RTF 12.985x`. Aktifkan target SIMD/WASM eksplisit pada `ggml-cpu`.
+- Dibangun dari source oleh Dockerfile `whisper-export`; rincian & angka di CHANGELOG. Tinggal ukur ulang di Chrome (#5).
 
 ### 3. `pass2-webnn.js`: NPU macet pada graf dinamis (dipantau)
 
@@ -43,6 +42,7 @@ Prinsip aktif dan pekerjaan yang belum dikerjakan. Pekerjaan selesai hanya dicat
 ### 5. Uji di Chrome (tertunda, prioritas tertinggi)
 
 Sejak cleanup, perubahan berikut baru diverifikasi di Node, belum di browser:
+- `benchmark.html` engine `wasm-ggml`: ukur ulang build baru (Node: RTF ~0,76 pada sampel 6 s; angka Chrome lama 12,985x berasal dari build generik tanpa `audio_ctx`).
 - `index.html`: rekam mic + tab audio lewat DSP AudioWorklet baru (`audio-capture.worklet.js`), Mulai/Jeda/Stop (flush async), runtime sherpa dari `web/vendor/sherpa/`, `catetin.wasm` dengan ABI `catetin_vad_frame_rms(ptr, len)`, cache `sw.js` `v17`.
 - `benchmark.html`: angka `decodeProfile` LiteRT (`decodeRunMs` / `readbackMs` / `argmaxMs`) untuk keputusan #4. Benchmark penuh memuat banyak model; jalankan saat RAM longgar.
 - Yang dicek: konsol tanpa error, utterance & teks Pass 1/Pass 2 muncul, Stop tidak menggantung, tidak ada `onprocessorerror`.

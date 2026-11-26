@@ -175,3 +175,5 @@ if (refIdx > 0) {
 
 console.log(results.join('\n'));
 console.log(`\n${results.length} cek lulus.`);
+// Worklet MessagePorts stay open by design (see _destroyStreamDspContext); end the process explicitly.
+process.exit(0);

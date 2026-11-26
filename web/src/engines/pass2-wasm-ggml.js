@@ -5,6 +5,14 @@
 import { Pass2Engine } from './pass2-interface.js';
 
 const GGML_CACHE_NAME = 'catetin-ggml-models-v1';
+const WHISPER_THREADS = 4; // = PTHREAD_POOL_SIZE in the Dockerfile whisper-builder stage
+
+// Encoder positions for a turn: 50 per second of audio + 64 margin, rounded up to 64, max 1500.
+// The full 1500-position (30 s) window was ~96% of runtime; on the 3/6/9 s sample clips this gave
+// the same text as the full window at 3-10x lower latency.
+function audioCtxFor(nSamples) {
+  return Math.min(1500, Math.ceil((Math.ceil(nSamples / 320) + 64) / 64) * 64);
+}
 
 const LOCAL_GGML_MODELS = {
   'Xenova/whisper-base': '/models/ggml-base-id-q8_0.bin',
@@ -275,7 +283,8 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
     this.wasm = await this._loadRuntimeModule();
     const byteLength = await this._streamModelIntoWasmHeap(resolvedPath, onProgress);
 
-    this.ctx = this.wasm._whisper_init_from_buffer(this.modelPtr, byteLength);
+    // flash_attn off: measured faster on WASM with a short audio_ctx (1.6-2.6 s vs 2.8-3.2 s on 6 s).
+    this.ctx = this.wasm._catetin_whisper_init(this.modelPtr, byteLength, 0);
     if (!this.ctx) {
       this.wasm._free(this.modelPtr);
       this.modelPtr = 0;
@@ -311,13 +320,32 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
       throw new Error('Gagal mengalokasikan buffer audio PCM pada heap WASM whisper.cpp.');
     }
 
+    const language = options.language || this.language || 'id';
+    const langPtr = this.wasm._malloc(8);
+    if (!langPtr) {
+      this.wasm._free(pcmPtr);
+      throw new Error('Gagal mengalokasikan string bahasa pada heap WASM whisper.cpp.');
+    }
+
     try {
       this.wasm.HEAPF32.set(pcm16k, pcmPtr >> 2);
-      const paramsPtr = this.wasm._whisper_full_default_params(0); // WHISPER_SAMPLING_GREEDY = 0
-      const rc = this.wasm._whisper_full(this.ctx, paramsPtr, pcmPtr, nSamples);
+      this.wasm.stringToUTF8(language, langPtr, 8);
+      const audioCtx = audioCtxFor(nSamples);
+      this.wasm._whisper_reset_timings(this.ctx);
+      const rc = this.wasm._catetin_whisper_transcribe(this.ctx, pcmPtr, nSamples, langPtr, WHISPER_THREADS, audioCtx);
       if (rc !== 0) {
-        throw new Error(`Eksekusi _whisper_full gagal dengan kode status: ${rc}`);
+        throw new Error(`Eksekusi whisper_full gagal dengan kode status: ${rc}`);
       }
+      const tPtr = this.wasm._whisper_get_timings(this.ctx) >> 2;
+      const f32 = this.wasm.HEAPF32;
+      const decodeProfile = {
+        audioCtx,
+        sampleMs: Math.round(f32[tPtr]),
+        encodeMs: Math.round(f32[tPtr + 1]),
+        decodeMs: Math.round(f32[tPtr + 2]),
+        batchdMs: Math.round(f32[tPtr + 3]),
+        promptMs: Math.round(f32[tPtr + 4])
+      };
 
       const nSegments = this.wasm._whisper_full_n_segments(this.ctx);
       const parts = [];
@@ -336,10 +364,12 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
         text: parts.join(' ').trim(),
         latencyMs,
         rtf,
+        decodeProfile,
         backend: this.backendName
       };
     } finally {
       this.wasm._free(pcmPtr);
+      this.wasm._free(langPtr);
     }
   }
 
