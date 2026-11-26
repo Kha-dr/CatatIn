@@ -29,7 +29,7 @@ Satu-satunya sumber angka benchmark. Semua angka diukur di peramban lokal lewat 
 | 1 | `webgpu` | Whisper Base | 5.134 – 5.830 | 0,839x – 0,953x | "Republik Indonesia Jakarta Surabaya" |
 | 2 | `litert` WebGPU (`pass2-litert.js`) | `whisper_tiny_30s_f32.tflite` | 1.875 – 2.179 (init 16.337 – 17.939) | 0,306x – 0,356x | "Republik Indonesia Jakarta Surabaya" — tercepat absolut; varian `i8` ditolak ML Drift WebGPU |
 | 3 | `wasm-simd` (`pass2-wasm-simd.js`) | Whisper Tiny | 6.420 – 9.043 | 1,049x – 1,478x | "Republik Indonesia Jakarta, Surabaya. Pancasila." (Base: RTF 1,922x – 7,526x, "Pancasila") |
-| 4 | `direct-ort` (`pass2-direct-ort.js`) | Whisper Base INT8 | 8.901 – 12.090 | 1,455x – 1,976x | "Panja Sila" |
+| 4 | `direct-ort` (dihapus 2026-11-26) | Whisper Base INT8 | 8.901 – 12.090 | 1,455x – 1,976x | "Panja Sila" |
 | 5 | `litert` WASM | `whisper_tiny_30s_i8.tflite` | 19.856 – 22.056 | 3,245x – 3,605x | "Republik Indonesia Jakarta Surabaya" |
 | 6 | `webnn-gpu` (`pass2-webnn-gpu.js`) | Whisper Tiny FP32 | 7.835 (init 127.569, terisolasi) | 1,280x | "Republik Indonesia Jakarta Surabaya"; timeout > 180 s di suite gabungan |
 | 7 | `wasm-ggml` (`pass2-wasm-ggml.js`) | `ggml-base-id-q8_0.bin` | 79.455 – 91.568 (init 3.145 – 4.706) | 12,985x – 14,965x | "republik indonesia jakarta surabaya pancasila" — paling akurat; build lama (lihat §3.1) |
@@ -76,8 +76,8 @@ Angka run sebelumnya (5 engine, termasuk klaim WebNN Base RTF 0,487x) sudah tida
 
 | Profil | Pass 2 | Alasan |
 | :--- | :--- | :--- |
-| Default | `webgpu` + Whisper Tiny | Tanpa flag, RTF < 0,7x, output benar. |
-| Tercepat (WebGPU tersedia) | `litert` WebGPU + Tiny f32 `.tflite` | RTF ~0,3x; init ~17 s. |
-| Tanpa WebGPU | `wasm-simd` + Whisper Tiny | Murni CPU, RTF ~1,0x – 1,5x, tanda baca lengkap. |
-| Akurasi maksimal | `wasm-ggml` + Base Q8_0 | Transkrip terlengkap; build lama RTF ~13x, build baru ~0,76 di Node (ukur ulang di Chrome). |
-| Jangan dipakai | `webnn` NPU; Base di `wasm-simd` / `direct-ort` | Gagal / output terpotong. |
+| Akurasi + kecepatan | `wasm-ggml` + Base Q8_0 (`ggml-base-id`) | RTF 0,278x di Chrome 158, satu-satunya transkrip lengkap; CPU, GPU tetap bebas. Runtime dibangun lewat Docker. |
+| Default tanpa build | `webgpu` + Whisper Tiny | Tanpa flag, RTF 0,4 – 0,7x, tanpa "Pancasila". |
+| Tercepat (WebGPU tersedia) | `litert` WebGPU + Tiny f32 `.tflite` | RTF ~0,28x; tanpa "Pancasila". |
+| Tanpa WebGPU & tanpa build | `wasm-simd` + Whisper Tiny | Murni CPU, RTF ~1,0x – 1,5x, tanda baca lengkap. |
+| Dihapus / jangan dipakai | `webnn` NPU (gagal); Base/Small di `wasm-simd` dan engine `direct-ort` (dihapus: output terpotong / salah, lebih lambat) | — |

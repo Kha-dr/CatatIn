@@ -43,7 +43,7 @@ flowchart TD
     end
 
     subgraph Pass2_Thread["4. Pass 2 Worker"]
-        WORKER2[asr-worker.js + Pass2Hub, 7 engine]
+        WORKER2[asr-worker.js + Pass2Hub, 6 engine]
         ENGINE -->|utterance saat VAD menutup turn / potong 4.5s| WORKER2
         WORKER2 -->|teks final berformat| DOM
     end
@@ -108,7 +108,6 @@ Pass 2 memfinalisasi teks giliran bicara dengan Whisper. Semua adapter mengimple
 | `webgpu` | [`pass2-webgpu.js`](../web/src/engines/pass2-webgpu.js) | GPU Compute Shader | WebGPU Dawn / DirectX 12 | ONNX Split: FP32 Encoder + Q4 Decoder (`StaticCache`) |
 | `litert` | [`pass2-litert.js`](../web/src/engines/pass2-litert.js) | GPU (ML Drift) / CPU (XNNPACK) | LiteRT.js 2.6.0 | `.tflite` f32 / i8 (`encode` + `decode` signature) |
 | `wasm-simd` | [`pass2-wasm-simd.js`](../web/src/engines/pass2-wasm-simd.js) | CPU multi-thread SIMD | ONNX Runtime Web WASM | ONNX Split: FP32 Encoder + Q8 Decoder |
-| `direct-ort` | [`pass2-direct-ort.js`](../web/src/engines/pass2-direct-ort.js) | CPU | ONNX Runtime Web langsung | Bobot lokal INT8 `sherpa-onnx-whisper-base` |
 | `wasm-ggml` | [`pass2-wasm-ggml.js`](../web/src/engines/pass2-wasm-ggml.js) | CPU SIMD | whisper.cpp Emscripten | `ggml-base-id-q8_0.bin` / `ggml-small-id-q8_0.bin` |
 | `webnn-gpu` | [`pass2-webnn-gpu.js`](../web/src/engines/pass2-webnn-gpu.js) | GPU DirectML | W3C WebNN (`navigator.ml`) | ONNX FP32 |
 | `webnn` | [`pass2-webnn.js`](../web/src/engines/pass2-webnn.js) | NPU → GPU DirectML | W3C WebNN (`navigator.ml`) | ONNX FP32 encoder + Q4 decoder |

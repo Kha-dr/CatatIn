@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
-import { Pass2Hub } from '../web/src/engines/hub.js';
+import { Pass2Hub, readinessAccuracy } from '../web/src/engines/hub.js';
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -345,11 +345,11 @@ async function runPass2HubBenchmark() {
   console.log('=============================================================');
 
   const hub = new Pass2Hub();
-  const engineIds = ['webgpu', 'wasm-simd', 'direct-ort', 'wasm-ggml', 'webnn'];
+  const engineIds = ['webgpu', 'wasm-simd', 'litert', 'wasm-ggml', 'webnn-gpu', 'webnn'];
   const engineInstances = {};
 
-  // 1. Uji instansiasi createEngineInstance(id) untuk kelima engine
-  console.log('[Pass2Hub] Menguji instansiasi 5 engine Pass 2:');
+  // 1. Uji instansiasi createEngineInstance(id) untuk keenam engine
+  console.log('[Pass2Hub] Menguji instansiasi 6 engine Pass 2:');
   for (const id of engineIds) {
     const t0 = performance.now();
     const inst = hub.createEngineInstance(id);
@@ -382,46 +382,43 @@ async function runPass2HubBenchmark() {
 
   // 3. Evaluasi computeRecommendation() pada matriks kandidat
   console.log('[Pass2Hub] Menguji evaluasi computeRecommendation() pada 6 skenario matriks:');
+  // Text and RTF from the Chrome 158 runs (docs/benchmarks.md §3.1); accuracy is scored by readinessAccuracy().
+  const scored = (engineId, model, rtf, text) => ({ engineId, model, rtf, text, supported: true, accuracy: readinessAccuracy(text) });
   const candidateMatrices = [
     {
-      scenario: 'A: High-End GPU Available (WebGPU)',
+      scenario: 'A: Chrome 158 Intel gen-9 (accurate ggml beats faster litert)',
+      expected: ['wasm-ggml', 'Xenova/whisper-base'],
       results: [
-        { engineId: 'webgpu', engineName: 'WebGPU (GPU Compute)', model: 'Xenova/whisper-small', rtf: 0.15, supported: true },
-        { engineId: 'webgpu', engineName: 'WebGPU (GPU Compute)', model: 'Xenova/whisper-base', rtf: 0.08, supported: true },
-        { engineId: 'webgpu', engineName: 'WebGPU (GPU Compute)', model: 'Xenova/whisper-tiny', rtf: 0.04, supported: true },
-        { engineId: 'wasm-simd', engineName: 'Multi-Thread WASM SIMD (CPU)', model: 'Xenova/whisper-tiny', rtf: 0.35, supported: true }
+        scored('webgpu', 'Xenova/whisper-tiny', 0.41, 'Republik Indonesia Jakarta Surabaya'),
+        scored('litert', 'Xenova/whisper-tiny', 0.277, 'Republik Indonesia Jakarta Surabaya'),
+        scored('wasm-ggml', 'Xenova/whisper-base', 0.278, 'republik indonesia jakarta surabaya pancasila'),
+        scored('wasm-simd', 'Xenova/whisper-tiny', 1.27, 'Republik Indonesia Jakarta, Surabaya. Pancasila.')
       ]
     },
     {
-      scenario: 'B: Mid-Range WebGPU (Base optimal, Small unfeasible)',
+      scenario: 'B: Equal accuracy -> fastest',
+      expected: ['litert', 'Xenova/whisper-tiny'],
       results: [
-        { engineId: 'webgpu', engineName: 'WebGPU (GPU Compute)', model: 'Xenova/whisper-base', rtf: 0.28, supported: true },
-        { engineId: 'webgpu', engineName: 'WebGPU (GPU Compute)', model: 'Xenova/whisper-tiny', rtf: 0.12, supported: true },
-        { engineId: 'wasm-simd', engineName: 'Multi-Thread WASM SIMD (CPU)', model: 'Xenova/whisper-tiny', rtf: 0.45, supported: true }
+        scored('webgpu', 'Xenova/whisper-tiny', 0.41, 'Republik Indonesia Jakarta Surabaya'),
+        scored('litert', 'Xenova/whisper-tiny', 0.277, 'Republik Indonesia Jakarta Surabaya')
       ]
     },
     {
-      scenario: 'C: WebNN NPU Accelerated',
+      scenario: 'C: Accurate but not real-time is excluded',
+      expected: ['webgpu', 'Xenova/whisper-tiny'],
       results: [
-        { engineId: 'webnn', engineName: 'WebNN (OS DirectML / NPU Native)', model: 'Xenova/whisper-base', rtf: 0.18, supported: true },
-        { engineId: 'wasm-simd', engineName: 'Multi-Thread WASM SIMD (CPU)', model: 'Xenova/whisper-tiny', rtf: 0.48, supported: true }
+        scored('webgpu', 'Xenova/whisper-tiny', 0.41, 'Republik Indonesia Jakarta Surabaya'),
+        scored('wasm-simd', 'Xenova/whisper-tiny', 1.27, 'Republik Indonesia Jakarta, Surabaya. Pancasila.')
       ]
     },
     {
-      scenario: 'D: CPU-Only Machine (Direct ORT vs WASM SIMD)',
-      results: [
-        { engineId: 'direct-ort', engineName: 'Direct ORT Web (Local Whisper INT8)', model: 'Xenova/whisper-base', rtf: 0.52, supported: true },
-        { engineId: 'wasm-simd', engineName: 'Multi-Thread WASM SIMD (CPU)', model: 'Xenova/whisper-tiny', rtf: 0.40, supported: true }
-      ]
+      scenario: 'D: Nothing real-time -> fastest, warning',
+      expected: ['wasm-simd', 'Xenova/whisper-tiny'],
+      results: [scored('wasm-simd', 'Xenova/whisper-tiny', 1.27, 'Republik Indonesia Jakarta, Surabaya. Pancasila.')]
     },
     {
-      scenario: 'E: Slow Hardware (All RTF >= 0.8x)',
-      results: [
-        { engineId: 'wasm-simd', engineName: 'Multi-Thread WASM SIMD (CPU)', model: 'Xenova/whisper-tiny', rtf: 1.15, supported: true }
-      ]
-    },
-    {
-      scenario: 'F: All Engines Failed / Empty Candidate Matrix',
+      scenario: 'E: All engines failed',
+      expected: ['wasm-simd', 'Xenova/whisper-tiny'],
       results: []
     }
   ];
@@ -442,6 +439,10 @@ async function runPass2HubBenchmark() {
       recommendation
     });
 
+    const [expEngine, expModel] = testCase.expected;
+    if (recommendation.pass2Engine !== expEngine || recommendation.whisperModel !== expModel) {
+      throw new Error(`Skenario ${testCase.scenario}: rekomendasi ${recommendation.pass2Engine}/${recommendation.whisperModel}, harusnya ${expEngine}/${expModel}`);
+    }
     console.log(`  - Skenario [${testCase.scenario}] (${testCase.results.length} kandidat) -> Rekomendasi: ${recommendation.pass2Engine} (${recommendation.whisperModel}, rtf=${recommendation.rtf}) [${evalMs.toFixed(4)} ms]`);
   }
 

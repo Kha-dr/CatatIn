@@ -5,9 +5,46 @@ import { Pass2WebGpuEngine } from './pass2-webgpu.js';
 import { Pass2WasmSimdEngine } from './pass2-wasm-simd.js';
 import { Pass2WebNnEngine } from './pass2-webnn.js';
 import { Pass2WebNnGpuEngine } from './pass2-webnn-gpu.js';
-import { Pass2DirectOrtEngine } from './pass2-direct-ort.js';
 import { Pass2WasmGgmlEngine } from './pass2-wasm-ggml.js';
 import { Pass2LiteRtEngine } from './pass2-litert.js';
+
+// Whisper models each engine serves, small -> large. Single source for the settings UI, setEngine and onboarding.
+// wasm-simd: Base/Small dropped (RTF up to 7.5x, truncated output). wasm-ggml maps base/small to ggml-*-id-q8_0.bin,
+// litert maps tiny to whisper_tiny_30s_{f32,i8}.tflite. WebNN: only Tiny has been measured.
+export const PASS2_MODELS = {
+  'webgpu': ['Xenova/whisper-tiny', 'Xenova/whisper-base', 'Xenova/whisper-small'],
+  'wasm-simd': ['Xenova/whisper-tiny'],
+  'litert': ['Xenova/whisper-tiny'],
+  'wasm-ggml': ['Xenova/whisper-base', 'Xenova/whisper-small'],
+  'webnn-gpu': ['Xenova/whisper-tiny'],
+  'webnn': ['Xenova/whisper-tiny']
+};
+
+// Onboarding candidates. Excluded: the experimental WebNN pair (NPU hangs; README Watch List) and litert,
+// whose runtime calls importScripts(), which module workers (readiness.worker.js, asr-worker.js) do not have.
+const READINESS_ENGINES = ['webgpu', 'wasm-ggml', 'wasm-simd'];
+const REALTIME_MAX_RTF = 1.0;   // Pass 2 must keep up with speech
+const NEXT_MODEL_MAX_RTF = 0.5; // a larger model is ~2x slower; only try it when the smaller one has that headroom
+
+// Ground truth of sample-indonesia-16k.wav.
+const READINESS_REFERENCE = 'republik indonesia jakarta surabaya pancasila';
+
+function normalizeWords(text) {
+  return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+}
+
+// Share of reference words recognised in order (word LCS / reference length), 0..1.
+export function readinessAccuracy(text) {
+  const ref = normalizeWords(READINESS_REFERENCE);
+  const hyp = normalizeWords(text);
+  const dp = Array.from({ length: ref.length + 1 }, () => new Array(hyp.length + 1).fill(0));
+  for (let i = 1; i <= ref.length; i++) {
+    for (let j = 1; j <= hyp.length; j++) {
+      dp[i][j] = ref[i - 1] === hyp[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+    }
+  }
+  return Number((dp[ref.length][hyp.length] / ref.length).toFixed(2));
+}
 
 // Longest legitimate silent stretch observed: WebNN graph compile, ~60 s (Chrome 158).
 const READINESS_IDLE_TIMEOUT_MS = 180000;
@@ -38,8 +75,6 @@ export function createPass2Engine(engineId) {
       return new Pass2WebNnEngine();
     case 'webnn-gpu':
       return new Pass2WebNnGpuEngine();
-    case 'direct-ort':
-      return new Pass2DirectOrtEngine();
     case 'wasm-ggml':
       return new Pass2WasmGgmlEngine();
     case 'litert':
@@ -86,6 +121,12 @@ export class Pass2Hub {
 
     if (targetModel === 'none') {
       return null;
+    }
+
+    // Known Whisper sizes must be served by this engine; a custom HF model ID passes through to the engine.
+    const knownSizes = new Set(Object.values(PASS2_MODELS).flat());
+    if (knownSizes.has(targetModel) && !(PASS2_MODELS[engineId] || []).includes(targetModel)) {
+      throw new Error(`Engine Pass 2 "${engineId}" tidak menyediakan ${targetModel} (tersedia: ${(PASS2_MODELS[engineId] || []).join(', ') || '-'}).`);
     }
 
     const engine = this.createEngineInstance(engineId);
@@ -237,7 +278,6 @@ export class Pass2Hub {
   }
 
   async runReadinessTests(onProgress = null) {
-    const candidateEngines = ['webgpu', 'webnn', 'wasm-simd', 'direct-ort'];
     const results = [];
 
     const notify = (stepInfo) => {
@@ -250,66 +290,21 @@ export class Pass2Hub {
       }
     };
 
-    for (const engineId of candidateEngines) {
+    for (const engineId of READINESS_ENGINES) {
       const probe = this.createEngineInstance(engineId);
       if (!probe.available) continue;
 
-      if (engineId === 'webgpu' && (typeof navigator !== 'undefined' && !navigator.gpu)) {
-        results.push({
-          engineId,
-          engineName: probe.name,
-          deviceType: probe.deviceType,
-          model: 'Xenova/whisper-tiny',
-          supported: false,
-          initMs: 0,
-          decodeMs: 0,
-          rtf: Infinity,
-          error: 'WebGPU tidak didukung di peramban ini'
+      // Models per engine are ordered small -> large; a larger model is only tried when the smaller one has headroom.
+      for (const model of PASS2_MODELS[engineId]) {
+        notify({ engineId, engineName: probe.name, model });
+        const res = await this.runModelTestInWorker(engineId, model, (msg) => {
+          notify({ engineId, engineName: probe.name, model, progress: msg });
         });
-        continue;
-      }
-
-      if (engineId === 'direct-ort') {
-        notify({ engineId, engineName: probe.name, model: 'Xenova/whisper-base' });
-        const baseRes = await this.runModelTestInWorker(engineId, 'Xenova/whisper-base', (msg) => {
-          notify({ engineId, engineName: probe.name, model: 'Xenova/whisper-base', progress: msg });
-        });
-        if (!baseRes.engineName) baseRes.engineName = probe.name;
-        if (!baseRes.deviceType) baseRes.deviceType = probe.deviceType;
-        results.push(baseRes);
-        continue;
-      }
-
-      // 1. Uji Whisper Tiny
-      notify({ engineId, engineName: probe.name, model: 'Xenova/whisper-tiny' });
-      const tinyRes = await this.runModelTestInWorker(engineId, 'Xenova/whisper-tiny', (msg) => {
-        notify({ engineId, engineName: probe.name, model: 'Xenova/whisper-tiny', progress: msg });
-      });
-      if (!tinyRes.engineName) tinyRes.engineName = probe.name;
-      if (!tinyRes.deviceType) tinyRes.deviceType = probe.deviceType;
-      results.push(tinyRes);
-
-      // Gating: tiny < 0.8 -> lanjut base
-      if (!tinyRes.supported || tinyRes.rtf >= 0.8) continue;
-
-      // 2. Uji Whisper Base
-      notify({ engineId, engineName: probe.name, model: 'Xenova/whisper-base' });
-      const baseRes = await this.runModelTestInWorker(engineId, 'Xenova/whisper-base', (msg) => {
-        notify({ engineId, engineName: probe.name, model: 'Xenova/whisper-base', progress: msg });
-      });
-      if (!baseRes.engineName) baseRes.engineName = probe.name;
-      if (!baseRes.deviceType) baseRes.deviceType = probe.deviceType;
-      results.push(baseRes);
-
-      // Gating: base < 0.5 -> lanjut small (khusus non-wasm-simd karena wasm-simd rawan Acoustic Collapse & unduhan 460 MB)
-      if (engineId !== 'wasm-simd' && baseRes.supported && baseRes.rtf < 0.5) {
-        notify({ engineId, engineName: probe.name, model: 'Xenova/whisper-small' });
-        const smallRes = await this.runModelTestInWorker(engineId, 'Xenova/whisper-small', (msg) => {
-          notify({ engineId, engineName: probe.name, model: 'Xenova/whisper-small', progress: msg });
-        });
-        if (!smallRes.engineName) smallRes.engineName = probe.name;
-        if (!smallRes.deviceType) smallRes.deviceType = probe.deviceType;
-        results.push(smallRes);
+        if (!res.engineName) res.engineName = probe.name;
+        if (!res.deviceType) res.deviceType = probe.deviceType;
+        res.accuracy = res.supported ? readinessAccuracy(res.text) : 0;
+        results.push(res);
+        if (!res.supported || res.rtf >= NEXT_MODEL_MAX_RTF) break;
       }
     }
 
@@ -319,6 +314,7 @@ export class Pass2Hub {
     };
   }
 
+  // Real-time first (RTF < 1), then accuracy on the reference sentence, then speed.
   computeRecommendation(results) {
     const valid = results.filter(r => r && r.supported && Number.isFinite(r.rtf));
     if (valid.length === 0) {
@@ -326,66 +322,33 @@ export class Pass2Hub {
         pass2Engine: 'wasm-simd',
         whisperModel: 'Xenova/whisper-tiny',
         rtf: null,
+        accuracy: null,
         supported: false,
         slowHardwareWarning: true,
-        warning: 'Tidak ada kandidat engine yang lolos uji kesiapan hardware.',
-        reason: 'Tidak ada kandidat yang lolos uji; menggunakan konfigurasi minimal.'
+        warning: 'Tidak ada kandidat engine yang lolos uji kesiapan hardware.'
       };
     }
 
-    const modelRank = {
-      'Xenova/whisper-small': 3,
-      'Xenova/whisper-base': 2,
-      'Xenova/whisper-tiny': 1
-    };
-    const enginePriority = {
-      'webgpu': 2,
-      'webnn': 2,
-      'wasm-simd': 1,
-      'direct-ort': 1
-    };
-
-    const passing = valid.filter(r => r.rtf < 0.8);
-    if (passing.length === 0) {
-      // Skenario D: Semua gagal atau RTF >= 0.8x
-      const tinyCandidates = valid.filter(r => r.model === 'Xenova/whisper-tiny');
-      const pool = tinyCandidates.length > 0 ? tinyCandidates : valid;
-      pool.sort((a, b) => a.rtf - b.rtf);
-      const fastest = pool[0];
+    const realtime = valid.filter(r => r.rtf < REALTIME_MAX_RTF);
+    if (realtime.length === 0) {
+      const fastest = [...valid].sort((a, b) => a.rtf - b.rtf)[0];
       return {
         pass2Engine: fastest.engineId,
-        whisperModel: fastest.model || 'Xenova/whisper-tiny',
+        whisperModel: fastest.model,
         rtf: fastest.rtf,
+        accuracy: fastest.accuracy,
         supported: false,
         slowHardwareWarning: true,
-        warning: `Hardware terlalu lambat untuk inferensi real-time (RTF ${fastest.rtf}x >= 0.8x).`,
-        reason: 'Hardware terlalu lambat untuk inferensi real-time.'
+        warning: `Tidak ada engine yang real-time; memakai yang tercepat (RTF ${fastest.rtf}x).`
       };
     }
 
-    let candidates = passing;
-    const hasHwAccelPassing = passing.some(r => r.engineId === 'webgpu' || r.engineId === 'webnn');
-
-    // Jika ada kandidat akselerasi hardware (WebGPU / WebNN) yang qualified, prioritaskan di atas CPU (wasm-simd / direct-ort)
-    if (hasHwAccelPassing) {
-      candidates = candidates.filter(r => r.engineId === 'webgpu' || r.engineId === 'webnn');
-    }
-
-    candidates.sort((a, b) => {
-      const prioDiff = (enginePriority[b.engineId] || 0) - (enginePriority[a.engineId] || 0);
-      if (prioDiff !== 0) return prioDiff;
-
-      const rankDiff = (modelRank[b.model] || 0) - (modelRank[a.model] || 0);
-      if (rankDiff !== 0) return rankDiff;
-
-      return a.rtf - b.rtf;
-    });
-
-    const best = candidates[0];
+    const best = [...realtime].sort((a, b) => (b.accuracy - a.accuracy) || (a.rtf - b.rtf))[0];
     return {
       pass2Engine: best.engineId,
       whisperModel: best.model,
       rtf: best.rtf,
+      accuracy: best.accuracy,
       supported: true,
       slowHardwareWarning: false
     };

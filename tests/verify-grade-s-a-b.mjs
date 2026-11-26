@@ -19,7 +19,6 @@ console.log('================================================================\n'
 
 const testReport = {
   gate1_static: { passed: false, details: [] },
-  gate2_direct_ort: { passed: false, details: [] },
   gate3_ggml_stream: { passed: false, details: [] },
   gate4_worker_worklet: { passed: false, details: [] }
 };
@@ -30,7 +29,6 @@ const testReport = {
 console.log('>>> RUNNING GATE 1: Static Anti-Mock, Zero Empty Catch & Architecture Checks...');
 
 const filesToAudit = [
-  'web/src/engines/pass2-direct-ort.js',
   'web/src/workers/readiness.worker.js',
   'web/src/engines/hub.js',
   'web/src/engines/pass2-wasm-ggml.js',
@@ -66,54 +64,21 @@ for (const relPath of filesToAudit) {
 }
 
 // Pemeriksaan Kontrak Spesifik:
-// 1. pass2-direct-ort.js: this.threads, alokasi persistent pointers, no double-free
-const directOrtSrc = fs.readFileSync(path.join(projectRoot, 'web/src/engines/pass2-direct-ort.js'), 'utf8');
-const hasNumThreadsInFactory = directOrtSrc.includes('ortWasmFactory({ numThreads: this.threads })');
-const hasOrtInitThreads = directOrtSrc.includes('this.wasm._OrtInit(this.threads, 3)');
-const hasAllocRuntimeStructs = directOrtSrc.includes('_allocateRuntimeStructures()');
-const hasMelDataMalloc = directOrtSrc.includes('this.melDataPtr = wasm._malloc(80 * 3000 * 4)');
-const hasCacheMalloc = directOrtSrc.includes('this.kCachePtr = wasm._malloc(cacheBytes)');
-const hasDisposeFreePointers = directOrtSrc.includes('this.melDataPtr') && directOrtSrc.includes('this.kCachePtr') && directOrtSrc.includes('this.vCachePtr') && directOrtSrc.includes('wasm._free(p)');
-// Pastikan tidak ada wasm._free(this.melDataPtr) di dalam transcribe
-const transcribeBody = directOrtSrc.split('async transcribe(')[1]?.split('async dispose(')[0] || '';
-const hasDoubleFreeInTranscribe = transcribeBody.includes('wasm._free(this.melDataPtr)') || transcribeBody.includes('wasm._free(this.kCachePtr)');
-
-if (hasNumThreadsInFactory && hasOrtInitThreads) {
-  testReport.gate1_static.details.push('PASS: pass2-direct-ort.js meneruskan this.threads ke ortWasmFactory dan _OrtInit.');
-} else {
-  gate1AllValid = false;
-  testReport.gate1_static.details.push('FAIL: pass2-direct-ort.js tidak meneruskan this.threads ke ortWasmFactory atau _OrtInit.');
-}
-
-if (hasAllocRuntimeStructs && hasMelDataMalloc && hasCacheMalloc && hasDisposeFreePointers && !hasDoubleFreeInTranscribe) {
-  testReport.gate1_static.details.push('PASS: Runtime pointers (melDataPtr, kCachePtr, vCachePtr) dialokasikan 1x dan dibebaskan di dispose() tanpa double-free di transcribe().');
-} else {
-  gate1AllValid = false;
-  testReport.gate1_static.details.push('FAIL: Pelanggaran alokasi/pembebasan pointer di pass2-direct-ort.js.');
-}
-
-// 2. readiness.worker.js & hub.js: direct-ort dan webnn terdaftar & hub.js menggunakan runModelTestInWorker
+// 2. readiness.worker.js & hub.js: factory tunggal, kandidat onboarding, uji di worker
 const readinessWorkerSrc = fs.readFileSync(path.join(projectRoot, 'web/src/workers/readiness.worker.js'), 'utf8');
 const hubSrc = fs.readFileSync(path.join(projectRoot, 'web/src/engines/hub.js'), 'utf8');
 
-// readiness.worker.js memakai factory tunggal createPass2Engine dari hub.js
 const workerUsesHubFactory = /import \{[^}]*\bcreatePass2Engine\b[^}]*\} from '\.\.\/engines\/hub\.js'/.test(readinessWorkerSrc);
-const hasDirectOrtInWorker = workerUsesHubFactory && hubSrc.includes("case 'direct-ort':") && hubSrc.includes('Pass2DirectOrtEngine');
-const hasWebNnInWorker = workerUsesHubFactory && hubSrc.includes("case 'webnn':") && hubSrc.includes('Pass2WebNnEngine');
-const hubUsesWorkerForDirectOrt = hubSrc.includes("this.runModelTestInWorker(engineId, 'Xenova/whisper-base'");
+const readinessCandidates = hubSrc.match(/const READINESS_ENGINES = \[([^\]]*)\]/)?.[1] || '';
+const candidatesOk = ['webgpu', 'wasm-ggml', 'wasm-simd'].every(id => readinessCandidates.includes(`'${id}'`))
+  && !/'webnn|'litert/.test(readinessCandidates) && !hubSrc.includes('direct-ort');
+const hubTestsInWorker = hubSrc.includes('await this.runModelTestInWorker(engineId, model,');
 
-if (hasDirectOrtInWorker && hasWebNnInWorker) {
-  testReport.gate1_static.details.push('PASS: readiness.worker.js mendaftarkan Pass2DirectOrtEngine dan Pass2WebNnEngine.');
+if (workerUsesHubFactory && candidatesOk && hubTestsInWorker) {
+  testReport.gate1_static.details.push('PASS: readiness.worker.js memakai createPass2Engine; kandidat onboarding webgpu/wasm-ggml/wasm-simd (tanpa WebNN, LiteRT, direct-ort), diuji di worker.');
 } else {
   gate1AllValid = false;
-  testReport.gate1_static.details.push('FAIL: readiness.worker.js belum mendaftarkan direct-ort atau webnn.');
-}
-
-if (hubUsesWorkerForDirectOrt) {
-  testReport.gate1_static.details.push('PASS: hub.js menguji direct-ort di dalam worker via runModelTestInWorker (tidak mem-bypass worker).');
-} else {
-  gate1AllValid = false;
-  testReport.gate1_static.details.push('FAIL: hub.js masih mem-bypass worker untuk direct-ort.');
+  testReport.gate1_static.details.push(`FAIL: kontrak readiness (factory=${workerUsesHubFactory}, kandidat=${candidatesOk}, worker=${hubTestsInWorker}).`);
 }
 
 // 3. pass2-wasm-ggml.js: streaming chunk 16 MB
@@ -146,103 +111,6 @@ if (hasCatetinCaptureProcessor && audioEngineUsesWorklet && swCachesWorklet) {
 testReport.gate1_static.passed = gate1AllValid;
 console.log(`Gate 1 Result: ${gate1AllValid ? 'PASSED (100%)' : 'FAILED'}`);
 console.log(testReport.gate1_static.details.map(d => `  - ${d}`).join('\n'));
-
-
-// ============================================================================
-// GATE 2: BENCHMARK GRADE S & B PADA Pass2DirectOrtEngine (web/sample-indonesia-16k.wav)
-// ============================================================================
-console.log('\n>>> RUNNING GATE 2: Grade S & B Benchmark pada Pass2DirectOrtEngine...');
-
-let gate2Passed = false;
-try {
-  const directOrtUrl = pathToFileURL(path.join(projectRoot, 'web/src/engines/pass2-direct-ort.js')).href;
-  const { Pass2DirectOrtEngine } = await import(directOrtUrl);
-
-  const engine = new Pass2DirectOrtEngine();
-
-  // Ukur init time (cold init)
-  const tInit0 = performance.now();
-  await engine.init('Xenova/whisper-base', 'id');
-  const initMs = Math.round(performance.now() - tInit0);
-
-  console.log(`  Engine initialized in ${initMs} ms (threads: ${engine.threads}, backend: ${engine.backendName})`);
-
-  // Muat audio sample-indonesia-16k.wav
-  const audioPath = path.join(projectRoot, 'web/sample-indonesia-16k.wav');
-  const wavBuf = fs.readFileSync(audioPath);
-  const dataIdx = wavBuf.indexOf(Buffer.from('data'));
-  if (dataIdx === -1) throw new Error('WAV data chunk not found');
-  const pcmBuf = wavBuf.subarray(dataIdx + 8);
-  const audioFloat32 = new Float32Array(pcmBuf.length / 2);
-  for (let i = 0; i < audioFloat32.length; i++) {
-    audioFloat32[i] = pcmBuf.readInt16LE(i * 2) / 32768.0;
-  }
-  const audioDurationSec = audioFloat32.length / 16000;
-  console.log(`  Audio loaded: ${audioFloat32.length} samples (${audioDurationSec.toFixed(2)}s)`);
-
-  // Run 1 (Inferensi pertama)
-  const run1 = await engine.transcribe(audioFloat32, { language: 'id' });
-  console.log('  Run 1 Result:', {
-    text: run1.text,
-    latencyMs: run1.latencyMs,
-    melLatencyMs: run1.melLatencyMs,
-    decodeLatencyMs: run1.decodeLatencyMs,
-    rtf: run1.rtf,
-    tokens: run1.numTokens
-  });
-
-  // Run 2 (Warm execution)
-  const run2 = await engine.transcribe(audioFloat32, { language: 'id' });
-  console.log('  Run 2 Result:', {
-    text: run2.text,
-    latencyMs: run2.latencyMs,
-    melLatencyMs: run2.melLatencyMs,
-    decodeLatencyMs: run2.decodeLatencyMs,
-    rtf: run2.rtf,
-    tokens: run2.numTokens
-  });
-
-  const expectedText = 'Republik Indonesia Jakarta Surabaya';
-  const textMatches = run1.text.includes(expectedText) && run2.text.includes(expectedText);
-
-  if (!textMatches) {
-    throw new Error(`Output teks tidak cocok. Diharapkan "${expectedText}", didapat Run 1: "${run1.text}", Run 2: "${run2.text}"`);
-  }
-
-  // Dispose test
-  await engine.dispose();
-  const disposedCleanly = engine.encSession === null &&
-                          engine.decSession === null &&
-                          engine.melDataPtr === null &&
-                          engine.kCachePtr === null &&
-                          engine.vCachePtr === null &&
-                          engine.isReady === false;
-
-  if (!disposedCleanly) {
-    throw new Error('Engine dispose() tidak membersihkan seluruh session/pointer ke null.');
-  }
-
-  testReport.gate2_direct_ort.details.push(`Threads terkonfigurasi: ${engine.threads} thread (SIMD multi-core)`);
-  testReport.gate2_direct_ort.details.push(`Init Latency: ${initMs} ms (termasuk warmup kompilasi kernel)`);
-  testReport.gate2_direct_ort.details.push(`Run 1 (Cold): Latency ${run1.latencyMs} ms, Mel ${run1.melLatencyMs} ms, Decode ${run1.decodeLatencyMs} ms, RTF ${run1.rtf}x`);
-  testReport.gate2_direct_ort.details.push(`Run 2 (Warm): Latency ${run2.latencyMs} ms, Mel ${run2.melLatencyMs} ms, Decode ${run2.decodeLatencyMs} ms, RTF ${run2.rtf}x`);
-  testReport.gate2_direct_ort.details.push(`Akurasi Teks: "${run2.text}" (100% Sesuai)`);
-  testReport.gate2_direct_ort.details.push('Lifecycle Cleanup: dispose() bersih tanpa error atau memory leak.');
-
-  // Perbandingan dengan baseline lama
-  const prevBaselineLatency = 6945; // ms
-  const prevBaselineRtf = 1.135;
-  const speedup = (prevBaselineLatency / run2.latencyMs).toFixed(2);
-  testReport.gate2_direct_ort.details.push(`Perbandingan Efisiensi: Latensi ${run2.latencyMs} ms vs Baseline Sebelumnya ${prevBaselineLatency} ms (Speedup: ${speedup}x, RTF: ${run2.rtf}x vs ${prevBaselineRtf}x)`);
-
-  gate2Passed = true;
-} catch (err) {
-  testReport.gate2_direct_ort.details.push(`FAIL: ${err.message}\n${err.stack}`);
-}
-
-testReport.gate2_direct_ort.passed = gate2Passed;
-console.log(`Gate 2 Result: ${gate2Passed ? 'PASSED (100%)' : 'FAILED'}`);
-console.log(testReport.gate2_direct_ort.details.map(d => `  - ${d}`).join('\n'));
 
 
 // ============================================================================
@@ -360,17 +228,17 @@ try {
   const { Pass2Hub } = await import(hubUrl);
   const hub = new Pass2Hub();
 
-  const directOrtInst = hub.createEngineInstance('direct-ort');
+  const ggmlInst = hub.createEngineInstance('wasm-ggml');
   const webnnInst = hub.createEngineInstance('webnn');
 
-  if (!directOrtInst || directOrtInst.id !== 'direct-ort') {
-    throw new Error('createEngineInstance("direct-ort") gagal');
+  if (!ggmlInst || ggmlInst.id !== 'wasm-ggml') {
+    throw new Error('createEngineInstance("wasm-ggml") gagal');
   }
   if (!webnnInst || webnnInst.id !== 'webnn') {
     throw new Error('createEngineInstance("webnn") gagal');
   }
 
-  testReport.gate4_worker_worklet.details.push('readiness.worker.js & hub.js: instansiasi "direct-ort" dan "webnn" valid');
+  testReport.gate4_worker_worklet.details.push('readiness.worker.js & hub.js: instansiasi "wasm-ggml" dan "webnn" valid');
 
   // 2. Simulasi Fungsional AudioWorklet Processor (CatetinCaptureProcessor)
   const workletSrc = fs.readFileSync(path.join(projectRoot, 'web/src/workers/audio-capture.worklet.js'), 'utf8');
@@ -428,14 +296,13 @@ console.log('\n================================================================'
 console.log('FINAL VERIFICATION SUMMARY');
 console.log('================================================================');
 const allGatesPassed = testReport.gate1_static.passed &&
-                       testReport.gate2_direct_ort.passed &&
                        testReport.gate3_ggml_stream.passed &&
                        testReport.gate4_worker_worklet.passed;
 
 console.log(JSON.stringify(testReport, null, 2));
 
 if (allGatesPassed) {
-  console.log('\n>>> STATUS: ALL 4 GATES PASSED (100% SUCCESS) <<<');
+  console.log('\n>>> STATUS: ALL GATES PASSED (100% SUCCESS) <<<');
   process.exit(0);
 } else {
   console.error('\n>>> STATUS: VERIFICATION FAILED <<<');

@@ -5,11 +5,16 @@ Aturan ini bersifat **WAJIB (`always_on`)** untuk setiap agent dan subagent yang
 ## 1. Filosofi Kode (`ponytail` + Zero-Mock)
 1. **Zero Mock / Zero Fake Data**:
    - Dilarang keras membuat implementasi mock, dummy return, progress bar palsu, atau angka telemetri tiruan (`Math.random()`, `setTimeout` palsu, dsb.) agar fitur terlihat "jadi".
-   - Jika suatu engine atau fitur belum diimplementasikan (`direct-ort`, `wasm-ggml`, `webnn`), tandai `this.available = false` dan lempar `new Error('... belum tersedia.')` secara jujur dan eksplisit.
+   - Jika suatu engine atau fitur belum diimplementasikan (mis. `wasm-ggml`, `webnn`), tandai `this.available = false` dan lempar `new Error('... belum tersedia.')` secara jujur dan eksplisit.
 2. **Zero Silent Fallback**:
    - Dilarang keras melakukan fallback diam-diam ke engine/metode lain saat inisialisasi, warmup, atau transkripsi gagal, serta dilarang membuat blok `catch {}` kosong yang menelan error.
 3. **Ponytail (Smallest Complete Change)**:
    - Tulis perubahan terkecil yang menyelesaikan akar masalah secara tuntas tanpa abstraksi berlapis, dead code, atau spekulasi fitur masa depan.
+4. **Satu Factory Engine**:
+   - Keenam engine Pass 2 (`webgpu`, `wasm-simd`, `webnn`, `webnn-gpu`, `wasm-ggml`, `litert`) hanya dibuat lewat `createPass2Engine()` di `hub.js`; engine yang prasyaratnya tidak ada melempar error eksplisit.
+   - Model yang dilayani tiap engine hanya didefinisikan di `PASS2_MODELS` (`hub.js`); UI pengaturan, `setEngine()`, dan uji onboarding membaca tabel itu.
+5. **Isolasi Pipeline**:
+   - `app.js`, `audio-engine.js`, dan `transcript-view.js` tidak bergantung pada detail engine; semua lewat `Pass2Hub` dengan kontrak `Pass2Engine`.
 
 ## 2. Protokol Delegasi Multi-Subagent (Anti-Context-Poisoning & Anti-Halusinasi)
 Untuk menjaga context window main agent tetap ringan dan mencegah *context poisoning* / halusinasi pada subagent:
@@ -29,7 +34,7 @@ Untuk menjaga context window main agent tetap ringan dan mencegah *context poiso
 1. **`CHANGELOG.md` Sebagai Satu-Satunya Arsip Selesai**:
    - Semua fitur, bugfix, dan fase refactoring yang **SUDAH SELESAI & TERVERIFIKASI** wajib dicatat di [`CHANGELOG.md`](./CHANGELOG.md).
 2. **`Rencana.md` Tetap Ramping**:
-   - Hapus rincian item yang sudah selesai dari [`Rencana.md`](./Rencana.md) segera setelah terverifikasi dan dipindahkan ke `CHANGELOG.md`. Dokumen tersebut hanya boleh menyimpan prinsip arsitektur aktif dan backlog yang belum dikerjakan.
+   - Hapus rincian item yang sudah selesai dari [`Rencana.md`](./Rencana.md) segera setelah terverifikasi dan dipindahkan ke `CHANGELOG.md`. Dokumen tersebut hanya boleh menyimpan backlog yang belum dikerjakan; prinsip arsitektur ada di dokumen ini.
 
 ## 4. Gaya Komunikasi (Lugas, Teknis, Anti-AI-Slop)
 1. **Tanpa Jargon Berlebihan / AI Slop**:

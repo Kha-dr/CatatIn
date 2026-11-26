@@ -84,8 +84,11 @@ export class Pass2Engine {
       await this.init(modelName, 'id', onProgress);
       const initMs = Math.round(performance.now() - tInit0);
 
+      // Warm-up on 1 s so one-time costs (shader/kernel compile, first allocations) are not counted as speed.
+      await this.transcribe(pcm16k.subarray(0, Math.min(pcm16k.length, 16000)), { language: 'id' });
+
       const tDec0 = performance.now();
-      await this.transcribe(pcm16k, { language: 'id' });
+      const { text } = await this.transcribe(pcm16k, { language: 'id' });
       const decodeMs = Math.round(performance.now() - tDec0);
       const rtf = Number((decodeMs / (audioDurationS * 1000)).toFixed(3));
 
@@ -99,6 +102,7 @@ export class Pass2Engine {
         initMs,
         decodeMs,
         rtf,
+        text,
         error: null
       };
     } catch (err) {

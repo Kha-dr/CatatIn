@@ -1,15 +1,6 @@
 # Rencana & Backlog
 
-Prinsip aktif dan pekerjaan yang belum dikerjakan. Pekerjaan selesai hanya dicatat di [CHANGELOG.md](./CHANGELOG.md).
-
----
-
-## Prinsip Arsitektur Aktif
-
-1. **Zero Silent Fallback.** Gagal berarti error yang tampil jelas di UI, bukan pengalihan jalur diam-diam.
-2. **Zero Mock.** Kode, label telemetri, dan angka performa merefleksikan komputasi riil.
-3. **Satu factory engine.** Ketujuh engine Pass 2 (`webgpu`, `wasm-simd`, `webnn`, `webnn-gpu`, `direct-ort`, `wasm-ggml`, `litert`) hanya dibuat lewat `createPass2Engine()` di `hub.js`; engine yang prasyaratnya tidak ada melempar error eksplisit.
-4. **Isolasi pipeline.** `app.js`, `audio-engine.js`, dan `transcript-view.js` tidak bergantung pada detail engine; semua lewat `Pass2Hub` dengan kontrak `Pass2Engine`.
+Pekerjaan yang belum dikerjakan. Prinsip arsitektur ada di [AGENTS.md](./AGENTS.md); pekerjaan selesai hanya dicatat di [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 
@@ -31,3 +22,8 @@ Sudah lulus di Chrome 158 (lihat CHANGELOG): DSP AudioWorklet, Pass 1 sherpa, Pa
   - MediaPipe LLM Inference (`@mediapipe/tasks-genai`), Gemma (`litert-community`). Perlu diputuskan: model di Hugging Face ter-gate (login + setuju Gemma Terms of Use) sehingga `fetch-assets.mjs` butuh token HF dari pengguna, dan lisensinya bukan Apache/MIT → syarat Gemma dicatat di `THIRD_PARTY_LICENSES.txt`.
 - **Langkah 2 — A:** pemenang spike di browser (offline penuh).
 - **Langkah 3 — B:** endpoint OpenAI-compatible opsional (port `assistant.rs` ke `fetch`), mis. Ollama `localhost:11434` (perlu `OLLAMA_ORIGINS` untuk CORS). Endpoint cloud hanya dengan kunci pengguna sendiri dan ditandai jelas tidak offline.
+
+### 3. LiteRT tidak jalan di worker (aplikasi)
+
+- `pass2-litert.js` gagal di module worker: runtime LiteRT.js 2.6.0 memanggil `importScripts()` ("Module scripts don't support importScripts()", Chrome 158, uji onboarding). `asr-worker.js` dan `readiness.worker.js` keduanya module worker, jadi engine `litert` hanya jalan di `benchmark.html` (main thread); di aplikasi gagal dengan error eksplisit. Dikeluarkan dari kandidat onboarding.
+- Opsi: classic worker khusus LiteRT, cari build/opsi LiteRT.js yang mendukung module worker, atau hapus `litert` dari pilihan aplikasi.

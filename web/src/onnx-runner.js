@@ -294,15 +294,7 @@ export class OnnxRunner {
         this.onLog('ERROR', `Transducer Worker error: ${this.lastPass1Error}`);
       }
     };
-
-    this.transducerStatus = 'loading';
-    if (this.onTransducerStatus) {
-      this.onTransducerStatus(this.transducerStatus, this.transducerModel);
-    }
-    this.transducerWorker.postMessage({
-      type: 'init',
-      data: { language: this.transducerModel }
-    });
+    // Model load starts on the first updateConfig() (status 'idle'), after onboarding has finished measuring.
   }
 
   updateConfig(config) {
@@ -312,7 +304,7 @@ export class OnnxRunner {
     const nextTransducer = config.transducerModel !== undefined ? config.transducerModel : this.transducerModel;
     const nextDiarization = config.diarization !== undefined ? Boolean(config.diarization) : this.diarization;
 
-    const pass1Changed = nextTransducer !== this.transducerModel || this.transducerStatus === 'error';
+    const pass1Changed = nextTransducer !== this.transducerModel || this.transducerStatus === 'error' || this.transducerStatus === 'idle';
     const pass2Changed =
       nextEngine !== this.pass2Engine ||
       nextModel !== this.whisperModel ||

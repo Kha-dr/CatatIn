@@ -96,7 +96,6 @@
     import { Pass2WasmSimdEngine } from './src/engines/pass2-wasm-simd.js';
     import { Pass2WebNnEngine } from './src/engines/pass2-webnn.js';
     import { Pass2WebNnGpuEngine } from './src/engines/pass2-webnn-gpu.js';
-    import { Pass2DirectOrtEngine } from './src/engines/pass2-direct-ort.js';
     import { Pass2WasmGgmlEngine } from './src/engines/pass2-wasm-ggml.js';
     import { Pass2LiteRtEngine } from './src/engines/pass2-litert.js';
 
@@ -333,10 +332,8 @@
         pass2_webgpu_tiny: null,
         pass2_webgpu_base: null,
         pass2_wasm_tiny: null,
-        pass2_wasm_base: null,
         pass2_webnn: null,
         pass2_webnn_gpu: null,
-        pass2_direct_ort: null,
         pass2_wasm_ggml: null,
         pass2_litert_wasm: null,
         pass2_litert_webgpu: null
@@ -351,14 +348,11 @@
 
       // 3. Pass 2 Option B: WASM SIMD (Multi-threaded CPU)
       results.pass2_wasm_tiny = await runPass2Engine(new Pass2WasmSimdEngine(), 'Xenova/whisper-tiny', audioData, 'Multi-threaded WASM SIMD (CPU) - Tiny');
-      results.pass2_wasm_base = await runPass2Engine(new Pass2WasmSimdEngine(), 'Xenova/whisper-base', audioData, 'Multi-threaded WASM SIMD (CPU) - Base');
 
       // 4. Pass 2 Option C2 & C: WebNN GPU (DirectML FP32) dijalankan sebelum NPU agar konteks GPU bersih
       results.pass2_webnn_gpu = await runPass2Engine(new Pass2WebNnGpuEngine(), 'Xenova/whisper-tiny', audioData, 'WebNN GPU (DirectML FP32)');
       results.pass2_webnn = await runPass2Engine(new Pass2WebNnEngine(), 'Xenova/whisper-tiny', audioData, 'WebNN (OS DirectML / NPU)');
 
-      // 5. Pass 2 Option D: Direct ORT Web (Local Whisper Base INT8)
-      results.pass2_direct_ort = await runPass2Engine(new Pass2DirectOrtEngine(), 'Xenova/whisper-base', audioData, 'Direct ORT Web');
 
       // 6. Pass 2 Option E: whisper.cpp GGML WASM (Local Whisper Base Q8_0)
       const wasmGgmlEngine = new Pass2WasmGgmlEngine();
@@ -385,10 +379,8 @@
         renderPass2Row('Pass 2 Option A (Tiny)', 'WebGPU (GPU Compute)', 'Whisper Tiny', results.pass2_webgpu_tiny),
         renderPass2Row('Pass 2 Option A (Base)', 'WebGPU (GPU Compute)', 'Whisper Base', results.pass2_webgpu_base),
         renderPass2Row('Pass 2 Option B (Tiny)', wasmThreads, 'Whisper Tiny', results.pass2_wasm_tiny),
-        renderPass2Row('Pass 2 Option B (Base)', wasmThreads, 'Whisper Base', results.pass2_wasm_base),
         renderPass2Row('Pass 2 Option C', 'WebNN (OS DirectML)', 'Whisper Tiny', results.pass2_webnn),
         renderPass2Row('Pass 2 Option C2', 'GPU (OS-DirectML)', 'Whisper Tiny (FP32)', results.pass2_webnn_gpu),
-        renderPass2Row('Pass 2 Option D', 'Direct ORT (Split-Dtype)', 'Whisper Base', results.pass2_direct_ort),
         renderPass2Row('Pass 2 Option E', 'whisper.cpp GGML (CPU)', 'Whisper Base (Q8_0)', results.pass2_wasm_ggml),
         renderPass2Row('Pass 2 Option F (WASM)', 'WASM (XNNPACK)', 'Whisper Tiny i8 (.tflite)', results.pass2_litert_wasm),
         renderPass2Row('Pass 2 Option F (WebGPU)', 'WebGPU (ML Drift)', 'Whisper Tiny f32 (.tflite)', results.pass2_litert_webgpu)

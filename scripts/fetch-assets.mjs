@@ -23,7 +23,6 @@ const LRT = `${NPM}/@litertjs/core@2.6.0`;
 const HF = 'https://huggingface.co';
 const Z2 = `${HF}/spacewave/sherpa-onnx-streaming-zipformer2-id/resolve/4e5a13cbe3e9cd4e3775447d86178ef51759096f`;
 const ZE = `${HF}/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/672fbf1b30579d6585301139bb363f42a0ad4a24`;
-const WB = `${HF}/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc`;
 const SPK = `${HF}/csukuangfj/speaker-embedding-models/resolve/0743f301363dec56491a490f6d6cbc9d67f9a3bf`;
 const WT = `${HF}/litert-community/whisper-tiny/resolve/9d0bc311c487b282cd37dc846a0a75624e0bcd74`;
 const GB = `${HF}/maleo-ai/whisper-base-id/resolve/fb3ebb61d48afc5cd10330eb509adb62a231e65d`;
@@ -79,9 +78,6 @@ const GROUPS = {
     ['models/sherpa-onnx-streaming-zipformer-en-2023-06-26/decoder.onnx', `${ZE}/decoder-epoch-99-avg-1-chunk-16-left-128.onnx`, '7bf787f90b194b307e5a4ad6a34fadb4e748304c35f78a8d66358a05b13ee6ef'],
     ['models/sherpa-onnx-streaming-zipformer-en-2023-06-26/joiner.onnx', `${ZE}/joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx`, 'd944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297'],
     ['models/sherpa-onnx-streaming-zipformer-en-2023-06-26/tokens.txt', `${ZE}/tokens.txt`, '49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb'],
-    ['models/sherpa-onnx-whisper-base/base-encoder.int8.onnx', `${WB}/base-encoder.int8.onnx`, '0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11'],
-    ['models/sherpa-onnx-whisper-base/base-decoder.int8.onnx', `${WB}/base-decoder.int8.onnx`, '9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d'],
-    ['models/sherpa-onnx-whisper-base/base-tokens.txt', `${WB}/base-tokens.txt`, 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126'],
     ['models/speaker-embedding/campplus.onnx', `${SPK}/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx`, '357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b'],
     ['models/whisper_tiny_30s_f32.tflite', `${WT}/whisper_tiny_30s_f32.tflite`, '0c8f0e2a1855909a0c027b4ac3c586fdd299e2b47bf1a4fdab51191bca1e0e89'],
     ['models/whisper_tiny_30s_i8.tflite', `${WT}/whisper_tiny_30s_i8.tflite`, '6748ac565a228c4a00b18d11ea1e2fd7cead3db6fba94e3f0bf35756b13ba4a9'],

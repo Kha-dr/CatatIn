@@ -32,9 +32,15 @@ export class Pass2LiteRtEngine extends Pass2Engine {
   async init(modelName, language = 'id', onProgress = null, options = {}) {
     await this.dispose();
 
+    const accelerator = options?.accelerator
+      || ((typeof navigator !== 'undefined' && navigator.gpu) ? 'webgpu' : 'wasm');
+    // App model ID -> local .tflite. ML Drift WebGPU rejects the i8 variant, so WebGPU gets f32 and WASM gets i8.
+    if (modelName === 'Xenova/whisper-tiny') {
+      modelName = accelerator === 'webgpu' ? '/models/whisper_tiny_30s_f32.tflite' : '/models/whisper_tiny_30s_i8.tflite';
+    }
     if (typeof modelName !== 'string' || !/\.tflite(\?.*)?$/i.test(modelName.trim())) {
       throw new Error(
-        'LiteRT.js membutuhkan URL/path model .tflite, bukan "' + modelName + '". Zero Silent Fallback aktif.'
+        'LiteRT.js membutuhkan Xenova/whisper-tiny atau URL/path model .tflite, bukan "' + modelName + '". Zero Silent Fallback aktif.'
       );
     }
 
@@ -50,14 +56,10 @@ export class Pass2LiteRtEngine extends Pass2Engine {
     }
     await litertLoadPromise;
 
-    if (options?.accelerator) {
-      if (options.accelerator !== 'webgpu' && options.accelerator !== 'wasm') {
-        throw new Error(`Accelerator LiteRT.js tidak dikenal: "${options.accelerator}".`);
-      }
-      this.accelerator = options.accelerator;
-    } else {
-      this.accelerator = (typeof navigator !== 'undefined' && navigator.gpu) ? 'webgpu' : 'wasm';
+    if (accelerator !== 'webgpu' && accelerator !== 'wasm') {
+      throw new Error(`Accelerator LiteRT.js tidak dikenal: "${accelerator}".`);
     }
+    this.accelerator = accelerator;
     this.deviceType = this.accelerator === 'webgpu' ? 'WebGPU (ML Drift)' : 'WASM (XNNPACK)';
 
     this.compiledModel = await mod.loadAndCompile(modelName, { accelerator: this.accelerator });

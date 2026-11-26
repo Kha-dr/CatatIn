@@ -85,11 +85,13 @@ async function runVerification() {
     recordCheck(results.gate1, 'hub.js exists', true, hubJsPath);
     const hubCode = fs.readFileSync(hubJsPath, 'utf8');
 
-    const hasCandidateWebnn = /candidateEngines\s*=\s*\[[^\]]*'webnn'[^\]]*\]/.test(hubCode);
-    recordCheck(results.gate1, "hub.js includes 'webnn' in candidateEngines", hasCandidateWebnn, hasCandidateWebnn ? "'webnn' terdaftar di candidateEngines" : "TIDAK terdaftar");
+    const hasWebnnModels = /'webnn':\s*\['Xenova\/whisper-tiny'\]/.test(hubCode);
+    recordCheck(results.gate1, "hub.js PASS2_MODELS registers 'webnn' (Tiny)", hasWebnnModels, hasWebnnModels ? "'webnn' terdaftar di PASS2_MODELS" : "TIDAK terdaftar");
 
-    const hasPriorityWebnn = /'webnn':\s*2/.test(hubCode);
-    recordCheck(results.gate1, "hub.js sets 'webnn': 2 in enginePriority", hasPriorityWebnn, hasPriorityWebnn ? "'webnn': 2 terdaftar" : "TIDAK terdaftar");
+    // NPU hangs (README Watch List): WebNN stays selectable manually but is not an onboarding candidate.
+    const readiness = hubCode.match(/const READINESS_ENGINES = \[([^\]]*)\]/)?.[1] ?? null;
+    const webnnOutOfOnboarding = readiness !== null && !/'webnn/.test(readiness);
+    recordCheck(results.gate1, "hub.js READINESS_ENGINES excludes WebNN", webnnOutOfOnboarding, webnnOutOfOnboarding ? 'WebNN tidak diuji onboarding' : `READINESS_ENGINES: ${readiness}`);
   }
 
   // Cek integrasi di index.html

@@ -2,7 +2,7 @@
 
 import { AudioEngine } from './audio-engine.js';
 import { OnnxRunner } from './onnx-runner.js';
-import { Pass2Hub } from './engines/hub.js';
+import { Pass2Hub, PASS2_MODELS } from './engines/hub.js';
 import { READINESS_SCHEMA_VERSION } from './engines/pass2-interface.js';
 import './components/vu-meter.js';
 import './components/transcript-view.js';
@@ -34,9 +34,11 @@ class CatetinApp {
     this.initDOM();
     this.initAudioHooks();
     this.initHotkeys();
-    this.applySettings();
+    // Onboarding measures engines first; the runner is configured in bootstrapSystem() so nothing competes with the test.
+    const onboarding = this.needsHardwareTest();
+    this.applySettings({ configureRunner: !onboarding });
 
-    if (this.needsHardwareTest()) {
+    if (onboarding) {
       this.runHardwareOnboarding();
     } else {
       this.bootstrapSystem();
@@ -132,7 +134,9 @@ class CatetinApp {
         row.className = 'hw-row';
         const shortModel = r.model.replace('Xenova/', '');
         const badge = !r.supported ? '🔴' : (r.rtf < 0.8 ? '🟢' : '⚠️');
-        const metric = r.supported ? `RTF ${r.rtf.toFixed(2)}x (${r.decodeMs}ms)` : (r.error || 'Gagal');
+        const metric = r.supported
+          ? `RTF ${r.rtf.toFixed(2)}x · akurasi ${Math.round(r.accuracy * 100)}%`
+          : (r.error || 'Gagal');
         const left = document.createElement('span');
         left.textContent = `${badge} ${r.engineId.toUpperCase()} · ${shortModel}`;
         const right = document.createElement('span');
@@ -148,7 +152,7 @@ class CatetinApp {
       this.onboardingRecommendation.style.display = 'block';
 
       if (recommendation.slowHardwareWarning) {
-        this.onboardingWarning.textContent = 'Hardware terlalu lambat untuk Whisper Base; menggunakan Whisper Tiny.';
+        this.onboardingWarning.textContent = recommendation.warning;
         this.onboardingWarning.style.display = 'block';
         this.onboardingWarning.classList.remove('hidden');
       }
@@ -271,7 +275,6 @@ class CatetinApp {
     if (this.btnOnboardingStart) {
       this.btnOnboardingStart.addEventListener('click', () => {
         this.modalOnboarding.close();
-        this.applySettings();
         this.bootstrapSystem();
       });
     }
@@ -281,6 +284,8 @@ class CatetinApp {
         this.openSettings();
       });
     }
+
+    this.selectPass2Engine.addEventListener('change', () => this.restrictWhisperModels());
 
     this.selectWhisper.addEventListener('change', () => {
       this.groupCustomModel.style.display =
@@ -298,8 +303,9 @@ class CatetinApp {
     });
   }
 
-  applySettings() {
+  applySettings({ configureRunner = true } = {}) {
     this.selectPass2Engine.value = this.settings.pass2Engine || 'webgpu';
+    this.restrictWhisperModels();
     this.selectLanguage.value = this.settings.language || 'id';
 
     if (KNOWN_WHISPER_MODELS.includes(this.settings.whisperModel)) {
@@ -315,6 +321,7 @@ class CatetinApp {
     this.checkboxHideNotes.checked = !!this.settings.hideNotes;
     this.setNotesHidden(this.checkboxHideNotes.checked);
 
+    if (!configureRunner) return;
     const activeModel = this._resolveSelectedWhisperModel();
 
     this.onnx.updateConfig({
@@ -323,6 +330,15 @@ class CatetinApp {
       language: this.settings.language,
       transducerModel: this.selectTransducer.value
     });
+  }
+
+  // Disable Whisper sizes the selected Pass 2 engine does not serve (PASS2_MODELS); move off a disabled choice.
+  restrictWhisperModels() {
+    const allowed = PASS2_MODELS[this.selectPass2Engine.value] || [];
+    for (const opt of this.selectWhisper.options) {
+      if (KNOWN_WHISPER_MODELS.includes(opt.value) && opt.value !== 'none') opt.disabled = !allowed.includes(opt.value);
+    }
+    if (this.selectWhisper.selectedOptions[0]?.disabled && allowed.length > 0) this.selectWhisper.value = allowed[0];
   }
 
   setBootstrapState(state, label) {
@@ -344,6 +360,7 @@ class CatetinApp {
 
   async bootstrapSystem() {
     this.setBootstrapState('BOOTSTRAPPING', 'Menyiapkan modul...');
+    this.applySettings();
 
     try {
       this.setBootstrapState('WARMING_PASS1', 'Memuat DSP & Transducer...');

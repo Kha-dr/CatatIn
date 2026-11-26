@@ -31,7 +31,7 @@ Catetin mengadopsi arsitektur **Dual-Pass Asynchronous ASR** yang memisahkan beb
             [ VAD Pause ]
                  │
                  └──► [ Pass 2: Whisper Turn Finalizer ] ──────► Teks Final Sempurna
-                           └── 7 engine (lihat Engine Pass 2)       (Tata bahasa + Tanda baca)
+                           └── 6 engine (lihat Engine Pass 2)       (Tata bahasa + Tanda baca)
 ```
 
 ---
@@ -51,17 +51,16 @@ Catetin mengadopsi arsitektur **Dual-Pass Asynchronous ASR** yang memisahkan beb
 
 ## Engine Pass 2
 
-Semua engine dibuat lewat `createPass2Engine()` di [`web/src/engines/hub.js`](web/src/engines/hub.js); prasyarat yang tidak ada → error eksplisit (tanpa fallback diam-diam). Angka & rekomendasi: [docs/benchmarks.md](docs/benchmarks.md).
+Semua engine dibuat lewat `createPass2Engine()` di [`web/src/engines/hub.js`](web/src/engines/hub.js); prasyarat yang tidak ada → error eksplisit (tanpa fallback diam-diam). Model per engine: `PASS2_MODELS` di `hub.js`; uji onboarding memilih pasangan engine + model yang real-time (RTF < 1) dengan akurasi tertinggi pada kalimat sampel (WebNN dan LiteRT tidak ikut diuji). Angka & rekomendasi: [docs/benchmarks.md](docs/benchmarks.md).
 
 | ID           | Berkas                | Backend                                                 | Status                   |
 | :----------- | :-------------------- | :------------------------------------------------------ | :----------------------- |
-| `webgpu`     | `pass2-webgpu.js`     | Transformers.js WebGPU, FP32 encoder / Q4 decoder       | Default                  |
-| `litert`     | `pass2-litert.js`     | LiteRT.js WebGPU (ML Drift) / WASM (XNNPACK), `.tflite` | Tercepat (f32)           |
-| `wasm-simd`  | `pass2-wasm-simd.js`  | ONNX Runtime WASM SIMD multi-thread                     | CPU tanpa WebGPU         |
-| `direct-ort` | `pass2-direct-ort.js` | ONNX Runtime Web langsung, Whisper Base INT8 lokal      | Aktif                    |
-| `wasm-ggml`  | `pass2-wasm-ggml.js`  | whisper.cpp v1.9.5 WASM SIMD, `ggml-*-id-q8_0.bin`      | Paling akurat            |
-| `webnn-gpu`  | `pass2-webnn-gpu.js`  | WebNN DirectML GPU FP32                                 | Eksperimental            |
-| `webnn`      | `pass2-webnn.js`      | WebNN DirectML NPU → GPU                                | Eksperimental, NPU gagal |
+| `webgpu`     | `pass2-webgpu.js`     | Transformers.js WebGPU, FP32 encoder / Q4 decoder       | Tiny / Base / Small      |
+| `litert`     | `pass2-litert.js`     | LiteRT.js WebGPU (ML Drift) / WASM (XNNPACK), `.tflite` | Tiny (f32 / i8), tercepat |
+| `wasm-simd`  | `pass2-wasm-simd.js`  | ONNX Runtime WASM SIMD multi-thread                     | Tiny, CPU tanpa WebGPU   |
+| `wasm-ggml`  | `pass2-wasm-ggml.js`  | whisper.cpp v1.9.5 WASM SIMD, `ggml-*-id-q8_0.bin`      | Base / Small, paling akurat |
+| `webnn-gpu`  | `pass2-webnn-gpu.js`  | WebNN DirectML GPU FP32                                 | Tiny, eksperimental      |
+| `webnn`      | `pass2-webnn.js`      | WebNN DirectML NPU → GPU                                | Tiny, NPU gagal          |
 
 WebNN butuh flag `chrome://flags/#web-machine-learning-neural-network` (atau `edge://flags/...`) → **Enabled**, lalu relaunch.
 
@@ -113,7 +112,7 @@ node tests/bench-unit1-pass1-and-hub.mjs
 catatin/
 ├── crates/catetin-wasm/   # Rust → catetin.wasm: resampler, speech segmenter, filter transkrip
 ├── web/                   # PWA (index.html, benchmark.html, sw.js, src/, vendor/)
-│   ├── src/engines/       # Pass2Hub + 7 engine Pass 2, mel-spectrogram, speaker-diarizer
+│   ├── src/engines/       # Pass2Hub + 6 engine Pass 2, mel-spectrogram, speaker-diarizer
 │   └── vendor/            # runtime pihak ketiga (gitignored, fetch-assets.mjs)
 ├── models/                # Model lokal (gitignored), disajikan di /models/
 ├── scripts/               # serve.js, fetch-assets.mjs
