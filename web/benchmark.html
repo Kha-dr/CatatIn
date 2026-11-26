@@ -136,7 +136,7 @@
 
     async function runPass1Transducer(audioData) {
       log('\n[PASS 1] Inisialisasi Sherpa-ONNX Zipformer2 ID Streaming Worker...');
-      const worker = new Worker('./src/sherpa/sherpa-transducer-worker.js');
+      const worker = new Worker('./src/workers/sherpa-transducer.worker.js');
       
       await new Promise((resolve, reject) => {
         worker.onmessage = (e) => {

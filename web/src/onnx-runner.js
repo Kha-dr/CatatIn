@@ -251,7 +251,7 @@ export class OnnxRunner {
       return;
     }
 
-    this.transducerWorker = new Worker('./src/sherpa/sherpa-transducer-worker.js');
+    this.transducerWorker = new Worker('./src/workers/sherpa-transducer.worker.js');
 
     this.transducerWorker.onmessage = (e) => {
       const { type, data } = e.data;

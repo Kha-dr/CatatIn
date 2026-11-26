@@ -39,7 +39,7 @@ flowchart TD
     end
 
     subgraph Pass1_Thread["3. Pass 1 Dedicated Worker (Streaming Transducer)"]
-        WORKER1[sherpa-transducer-worker.js]
+        WORKER1[sherpa-transducer.worker.js]
         ZIPFORMER[Sherpa-ONNX Zipformer2 ID WASM SIMD]
         RINGBUF -->|160ms Chunks Float32Array| WORKER1
         WORKER1 --> ZIPFORMER
@@ -93,7 +93,7 @@ Untuk menghindari latensi alokasi heap dan penalti serialisasi `Structured Clone
 
 ## 5. Pass 1: Streaming Transducer Sejati (< 50ms)
 
-Pass 1 beroperasi di dalam Web Worker terisolasi [`web/src/sherpa/sherpa-transducer-worker.js`](../web/src/sherpa/sherpa-transducer-worker.js):
+Pass 1 beroperasi di dalam Web Worker terisolasi [`web/src/workers/sherpa-transducer.worker.js`](../web/src/workers/sherpa-transducer.worker.js):
 
 * **Runtime**: Sherpa-ONNX Emscripten WebAssembly (`sherpa-onnx-wasm-main-asr.wasm`).
 * **Arsitektur Model**: Pruned Stateless Zipformer2 RNN-T (Encoder, Decoder, Joiner) terkuantisasi INT8 lokal di [`models/sherpa-onnx-streaming-zipformer2-id/`](../models/sherpa-onnx-streaming-zipformer2-id/).

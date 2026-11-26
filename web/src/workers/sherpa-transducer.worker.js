@@ -1,4 +1,4 @@
-// sherpa-transducer-worker.js - Pass 1 Streaming Transducer Dedicated Worker (WASM SIMD)
+// sherpa-transducer.worker.js - Pass 1 Streaming Transducer Dedicated Worker (WASM SIMD)
 // Executes C-ABI SherpaOnnxOnlineRecognizer for Zipformer2 ID/EN models in real-time (< 50ms)
 
 let recognizer = null;
@@ -15,7 +15,7 @@ const wasmInitPromise = new Promise((resolve) => {
 self.Module = {
   locateFile: function(fileName) {
     if (fileName.endsWith('.wasm')) {
-      return './sherpa-onnx-wasm-main-asr.wasm';
+      return '../../vendor/sherpa/sherpa-onnx-wasm-main-asr.wasm';
     }
     return fileName;
   },
@@ -25,7 +25,7 @@ self.Module = {
 };
 
 // Load Sherpa-ONNX Emscripten runtime and JavaScript API
-importScripts('./sherpa-onnx-wasm-main-asr.js', './sherpa-onnx-asr.js');
+importScripts('../../vendor/sherpa/sherpa-onnx-wasm-main-asr.js', '../../vendor/sherpa/sherpa-onnx-asr.js');
 
 const MODEL_FILES = ['encoder.onnx', 'decoder.onnx', 'joiner.onnx', 'tokens.txt'];
 

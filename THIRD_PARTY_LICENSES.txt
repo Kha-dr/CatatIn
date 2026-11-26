@@ -8,8 +8,8 @@ third-party runtimes below; their license texts follow.
 |---|---|---|---|---|
 | Transformers.js | 3.3.3 | vendor/transformers/transformers.min.js | Apache-2.0 | https://github.com/huggingface/transformers.js |
 | ONNX Runtime Web | 1.21.0-dev.20250206-d981b153d3 (bundled by Transformers.js) | vendor/transformers/ort-wasm-simd-threaded.jsep.{mjs,wasm} | MIT | https://github.com/microsoft/onnxruntime |
-| LiteRT.js (@litertjs/core, @litertjs/wasm-utils) | 2.6.0 | vendor/litert/ | Apache-2.0 | https://github.com/google-ai-edge/LiteRT |
-| sherpa-onnx (WebAssembly ASR build) | — | src/sherpa/ | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
+| LiteRT.js (@litertjs/core, @litertjs/wasm-utils) | 2.6.0 (core import path rewritten) | vendor/litert/ | Apache-2.0 | https://github.com/google-ai-edge/LiteRT |
+| sherpa-onnx (WebAssembly ASR build) | 1.13.7 (glue edited: no preloaded .data, exposes FS) | vendor/sherpa/ | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | whisper.cpp (Emscripten build) | — | vendor/whisper-cpp/ | MIT | https://github.com/ggml-org/whisper.cpp |
 
 Models are NOT part of the bundle. scripts/fetch-assets.mjs downloads them at

@@ -29,11 +29,10 @@ jobs:
       - name: Build catetin.wasm (Docker)
         run: docker build --target export --output web/ .
 
-      # SHERPA_WASM_URL / WHISPER_WASM_URL: repo variables pointing at the sha256-pinned binaries.
-      - name: Fetch pinned runtime wasm
+      # CATETIN_PREBUILT_URL: repo variable, base URL of our own whisper.cpp build (whisper.js, whisper.wasm).
+      - name: Fetch pinned third-party runtimes
         env:
-          SHERPA_WASM_URL: ${{ vars.SHERPA_WASM_URL }}
-          WHISPER_WASM_URL: ${{ vars.WHISPER_WASM_URL }}
+          CATETIN_PREBUILT_URL: ${{ vars.CATETIN_PREBUILT_URL }}
         run: node scripts/fetch-assets.mjs vendor
 
       - name: Package web bundle

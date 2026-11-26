@@ -6,6 +6,16 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### Tidak Ada Berkas Pihak Ketiga di Git ([SELESAI & TERVERIFIKASI])
+- **Untrack semua sisa kode pihak ketiga:** `web/vendor/` kini di-`.gitignore` utuh (0 berkas ter-track); `version.json` (tidak dibaca kode mana pun) dihapus.
+- **Asal ditelusuri & dipin di `scripts/fetch-assets.mjs`:**
+  - `litert-core.mjs` = `@litertjs/core@2.6.0/dist/index.js` + 1 edit impor (`"@litertjs/wasm-utils"` → `"./wasm-utils.mjs"`); `wasm-utils.mjs` = `@litertjs/wasm-utils@2.6.0` apa adanya.
+  - `sherpa-onnx-asr.js` = sherpa-onnx `v1.13.7` `wasm/asr/sherpa-onnx-asr.js`.
+  - `sherpa-onnx-wasm-main-asr.wasm` = biner rilis `v1.13.7` (`sherpa-onnx-wasm-simd-v1.13.7-en-asr-zipformer.tar.bz2`, sha256 arsip dikunci); glue `.js` = berkas rilis yang sama + 3 edit (Module dari `globalThis`, preload `.data` 190 MB dibuang, ekspor `FS`/`FS_createDataFile`). Edit direproduksi byte-identik.
+  - `whisper.js` / `whisper.wasm` (build Emscripten sendiri) dan `ggml-*-id-q8_0.bin` lewat satu env `CATETIN_PREBUILT_URL` (URL https atau folder lokal; menggantikan `SHERPA_WASM_URL`, `WHISPER_WASM_URL`, `GGML_*_URL`).
+- **Restrukturisasi:** runtime sherpa dipindah `web/src/sherpa/` → `web/vendor/sherpa/`; worker Pass 1 `web/src/sherpa/sherpa-transducer-worker.js` → `web/src/workers/sherpa-transducer.worker.js` (path `locateFile`/`importScripts`, `onnx-runner.js`, `benchmark.html`, `sw.js`, tes diperbarui). Cache `sw.js` → `v16`.
+- **Verifikasi:** salinan tree bersih tanpa `web/vendor/` → `fetch-assets.mjs vendor` membangun ulang 17 berkas publik dengan hash cocok (termasuk arsip sherpa + edit); prebuilt diuji dengan `CATETIN_PREBUILT_URL` = folder lokal: tanpa env → 4 berkas gagal eksplisit; salinan rusak → ditolak sha256 tanpa sisa berkas; folder asli → 4 berkas terpulihkan byte-identik. `bench-unit1` (Pass 1 dari `web/vendor/sherpa/`), `verify-speaker-diarization` (5/5), `verify-grade-s-a-b` (4/4) lulus.
+
 ### Lisensi MIT & Aset Pihak Ketiga Keluar dari Git ([SELESAI & TERVERIFIKASI])
 - **Lisensi proyek:** `LICENSE` (MIT, "Catetin Contributors"); `Cargo.toml` `license = "MIT"` (sebelumnya `MIT OR Apache-2.0`).
 - **`THIRD_PARTY_LICENSES.txt` (baru):** tabel komponen + teks lisensi upstream untuk Transformers.js (Apache-2.0), ONNX Runtime Web (MIT), LiteRT.js (Apache-2.0), sherpa-onnx (Apache-2.0), whisper.cpp (MIT), plus tabel lisensi model. `release.yml` memasukkan `LICENSE` + `THIRD_PARTY_LICENSES.txt` ke `catetin-web.zip`.

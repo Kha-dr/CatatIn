@@ -6,6 +6,7 @@
 ---
 
 ## Daftar Isi
+
 1. [Ringkasan Arsitektur](#ringkasan-arsitektur)
 2. [Arsitektur Dual-Pass ASR](#arsitektur-dual-pass-asr)
 3. [Engine Pass 2](#engine-pass-2)
@@ -18,7 +19,7 @@
 
 ## Ringkasan Arsitektur
 
-Catetin mengadopsi arsitektur **Dual-Pass Asynchronous ASR** yang memisahkan beban kerja antara responsivitas live instan saat pengguna berbicara (*Pass 1*) dan akurasi tata bahasa ber-tanda baca saat jeda bicara terdeteksi (*Pass 2*). Seluruh model diunduh satu kali ke penyimpanan lokal browser (Cache Storage) dan dieksekusi secara lokal murni menggunakan akselerasi WebAssembly SIMD, WebGPU, atau WebNN DirectML.
+Catetin mengadopsi arsitektur **Dual-Pass Asynchronous ASR** yang memisahkan beban kerja antara responsivitas live instan saat pengguna berbicara (_Pass 1_) dan akurasi tata bahasa ber-tanda baca saat jeda bicara terdeteksi (_Pass 2_). Seluruh model diunduh satu kali ke penyimpanan lokal browser (Cache Storage) dan dieksekusi secara lokal murni menggunakan akselerasi WebAssembly SIMD, WebGPU, atau WebNN DirectML.
 
 ```
 [ Mikrofon / Loopback Audio 16kHz ]
@@ -36,14 +37,14 @@ Catetin mengadopsi arsitektur **Dual-Pass Asynchronous ASR** yang memisahkan beb
 
 ## Arsitektur Dual-Pass ASR
 
-| Kategori | Pass 1 (Streaming Live ASR) | Pass 2 (Turn Finalizer ASR) |
-| :--- | :--- | :--- |
-| **Tujuan Arsitektur** | Responsivitas instan kata-per-kata ke layar saat berbicara | Akurasi maksimal, kapitalisasi, dan tanda baca saat hening |
-| **Model Default** | **Zipformer2 ID (70.9 MB)** | **Whisper Tiny (39 MB) / Base (140 MB)** |
-| **Pemicu Eksekusi** | Terus-menerus per chunk audio 160 ms (2.560 sampel) | Asinkron saat jeda bicara terdeteksi oleh VAD |
-| **Format Bobot** | INT8 C-ABI WebAssembly | Split FP32 (Encoder) + Q4/Q8 (Decoder) |
-| **Latensi Tipikal** | RTF **0,152x – 0,161x** (TTFT 389 – 805 ms) | Tiny WebGPU RTF **0,366x – 0,696x** ([benchmarks](docs/benchmarks.md)) |
-| **Karakteristik Teks** | Teks mentah kapital tanpa tanda baca (*verbatim raw*) | Teks rapi ber-tata bahasa dengan koma & titik |
+| Kategori               | Pass 1 (Streaming Live ASR)                                | Pass 2 (Turn Finalizer ASR)                                            |
+| :--------------------- | :--------------------------------------------------------- | :--------------------------------------------------------------------- |
+| **Tujuan Arsitektur**  | Responsivitas instan kata-per-kata ke layar saat berbicara | Akurasi maksimal, kapitalisasi, dan tanda baca saat hening             |
+| **Model Default**      | **Zipformer2 ID (70.9 MB)**                                | **Whisper Tiny (39 MB) / Base (140 MB)**                               |
+| **Pemicu Eksekusi**    | Terus-menerus per chunk audio 160 ms (2.560 sampel)        | Asinkron saat jeda bicara terdeteksi oleh VAD                          |
+| **Format Bobot**       | INT8 C-ABI WebAssembly                                     | Split FP32 (Encoder) + Q4/Q8 (Decoder)                                 |
+| **Latensi Tipikal**    | RTF **0,152x – 0,161x** (TTFT 389 – 805 ms)                | Tiny WebGPU RTF **0,366x – 0,696x** ([benchmarks](docs/benchmarks.md)) |
+| **Karakteristik Teks** | Teks mentah kapital tanpa tanda baca (_verbatim raw_)      | Teks rapi ber-tata bahasa dengan koma & titik                          |
 
 ---
 
@@ -51,15 +52,15 @@ Catetin mengadopsi arsitektur **Dual-Pass Asynchronous ASR** yang memisahkan beb
 
 Semua engine dibuat lewat `createPass2Engine()` di [`web/src/engines/hub.js`](web/src/engines/hub.js); prasyarat yang tidak ada → error eksplisit (tanpa fallback diam-diam). Angka & rekomendasi: [docs/benchmarks.md](docs/benchmarks.md).
 
-| ID | Berkas | Backend | Status |
-| :--- | :--- | :--- | :--- |
-| `webgpu` | `pass2-webgpu.js` | Transformers.js WebGPU, FP32 encoder / Q4 decoder | Default |
-| `litert` | `pass2-litert.js` | LiteRT.js WebGPU (ML Drift) / WASM (XNNPACK), `.tflite` | Tercepat (f32) |
-| `wasm-simd` | `pass2-wasm-simd.js` | ONNX Runtime WASM SIMD multi-thread | CPU tanpa WebGPU |
-| `direct-ort` | `pass2-direct-ort.js` | ONNX Runtime Web langsung, Whisper Base INT8 lokal | Aktif |
-| `wasm-ggml` | `pass2-wasm-ggml.js` | whisper.cpp WASM, `ggml-*-id-q8_0.bin` | Akurat, lambat |
-| `webnn-gpu` | `pass2-webnn-gpu.js` | WebNN DirectML GPU FP32 | Eksperimental |
-| `webnn` | `pass2-webnn.js` | WebNN DirectML NPU → GPU | Eksperimental, NPU gagal |
+| ID           | Berkas                | Backend                                                 | Status                   |
+| :----------- | :-------------------- | :------------------------------------------------------ | :----------------------- |
+| `webgpu`     | `pass2-webgpu.js`     | Transformers.js WebGPU, FP32 encoder / Q4 decoder       | Default                  |
+| `litert`     | `pass2-litert.js`     | LiteRT.js WebGPU (ML Drift) / WASM (XNNPACK), `.tflite` | Tercepat (f32)           |
+| `wasm-simd`  | `pass2-wasm-simd.js`  | ONNX Runtime WASM SIMD multi-thread                     | CPU tanpa WebGPU         |
+| `direct-ort` | `pass2-direct-ort.js` | ONNX Runtime Web langsung, Whisper Base INT8 lokal      | Aktif                    |
+| `wasm-ggml`  | `pass2-wasm-ggml.js`  | whisper.cpp WASM, `ggml-*-id-q8_0.bin`                  | Akurat, lambat           |
+| `webnn-gpu`  | `pass2-webnn-gpu.js`  | WebNN DirectML GPU FP32                                 | Eksperimental            |
+| `webnn`      | `pass2-webnn.js`      | WebNN DirectML NPU → GPU                                | Eksperimental, NPU gagal |
 
 WebNN butuh flag `chrome://flags/#web-machine-learning-neural-network` (atau `edge://flags/...`) → **Enabled**, lalu relaunch.
 
@@ -68,26 +69,32 @@ WebNN butuh flag `chrome://flags/#web-machine-learning-neural-network` (atau `ed
 ## Panduan Menjalankan Proyek
 
 ### 1. Siapkan runtime & model (sekali)
+
 ```bash
-# Unduh runtime vendor (Transformers.js/ORT, LiteRT) dan model ke web/vendor/ & models/, semua dicek sha256.
+# Unduh runtime vendor (Transformers.js/ORT, LiteRT, sherpa-onnx) dan model ke web/vendor/ & models/, semua dicek sha256.
 node scripts/fetch-assets.mjs            # atau: vendor | models
 ```
-Berkas tanpa sumber publik harus sudah ada lokal atau diberi URL lewat env: `SHERPA_WASM_URL`, `WHISPER_WASM_URL`, `GGML_BASE_ID_URL`, `GGML_SMALL_ID_URL`. Model disajikan `serve.js` pada `/models/…`.
+
+Tidak ada berkas pihak ketiga di git. Build sendiri tanpa sumber publik (`whisper.js`, `whisper.wasm`, `ggml-*-id-q8_0.bin`) diambil dari `CATETIN_PREBUILT_URL` (URL https atau folder lokal) bila belum ada. Model disajikan `serve.js` pada `/models/…`.
 
 ### 2. Jalankan server lokal
+
 ```bash
 # COOP/COEP aktif (dibutuhkan SharedArrayBuffer & WebGPU)
 node scripts/serve.js
 ```
+
 Buka `http://localhost:8085`. Benchmark: `http://localhost:8085/benchmark.html`.
 
 ### 3. Build `catetin.wasm` (Docker, tanpa toolchain lokal)
+
 ```bash
 # clippy -D warnings + cargo test + build wasm32, hasil ditulis ke web/catetin.wasm
 docker build --target export --output web/ .
 ```
 
 ### 4. Verifikasi
+
 ```bash
 node tests/verify-speaker-diarization.mjs
 node tests/verify-grade-s-a-b.mjs
@@ -102,7 +109,8 @@ node tests/bench-unit1-pass1-and-hub.mjs
 catatin/
 ├── crates/catetin-wasm/   # Rust → catetin.wasm: resampler, speech segmenter, filter transkrip
 ├── web/                   # PWA (index.html, benchmark.html, sw.js, src/, vendor/)
-│   └── src/engines/       # Pass2Hub + 7 engine Pass 2, mel-spectrogram, speaker-diarizer
+│   ├── src/engines/       # Pass2Hub + 7 engine Pass 2, mel-spectrogram, speaker-diarizer
+│   └── vendor/            # runtime pihak ketiga (gitignored, fetch-assets.mjs)
 ├── models/                # Model lokal (gitignored), disajikan di /models/
 ├── scripts/               # serve.js, fetch-assets.mjs
 ├── tests/                 # Skrip verifikasi whitebox & benchmark Node
@@ -117,13 +125,13 @@ catatin/
 
 ## Indeks Dokumentasi Teknis
 
-* [docs/architecture.md](docs/architecture.md): arsitektur Web PWA, state machine pre-warming, compute shader.
-* [docs/benchmarks.md](docs/benchmarks.md): hasil benchmark engine & model.
-* [DECISIONS.md](DECISIONS.md): Architecture Decision Records.
-* [Rencana.md](Rencana.md): backlog & eksperimen yang belum dikerjakan.
+- [docs/architecture.md](docs/architecture.md): arsitektur Web PWA, state machine pre-warming, compute shader.
+- [docs/benchmarks.md](docs/benchmarks.md): hasil benchmark engine & model.
+- [DECISIONS.md](DECISIONS.md): Architecture Decision Records.
+- [Rencana.md](Rencana.md): backlog & eksperimen yang belum dikerjakan.
 
 ---
 
 ## Lisensi
 
-[MIT](LICENSE). Runtime pihak ketiga di `web/vendor/` dan `web/src/sherpa/` serta model di `models/` memakai lisensinya masing-masing: [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+[MIT](LICENSE). Runtime pihak ketiga di `web/vendor/` (tidak di-track, diambil `scripts/fetch-assets.mjs`) serta model di `models/` memakai lisensinya masing-masing: [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).

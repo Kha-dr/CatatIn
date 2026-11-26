@@ -83,7 +83,7 @@ async function runPass1Benchmark(audioInfo) {
   const memBaseline = process.memoryUsage().rss;
 
   // 1. Initialize WASM Module
-  const wasmPath = path.resolve(projectRoot, 'web/src/sherpa/sherpa-onnx-wasm-main-asr.wasm');
+  const wasmPath = path.resolve(projectRoot, 'web/vendor/sherpa/sherpa-onnx-wasm-main-asr.wasm');
   let resolveWasmInit;
   const wasmReadyPromise = new Promise((resolve) => {
     resolveWasmInit = resolve;
@@ -96,9 +96,9 @@ async function runPass1Benchmark(audioInfo) {
     }
   };
 
-  require(path.resolve(projectRoot, 'web/src/sherpa/sherpa-onnx-wasm-main-asr.js'));
+  require(path.resolve(projectRoot, 'web/vendor/sherpa/sherpa-onnx-wasm-main-asr.js'));
   await wasmReadyPromise;
-  const { createOnlineRecognizer } = require(path.resolve(projectRoot, 'web/src/sherpa/sherpa-onnx-asr.js'));
+  const { createOnlineRecognizer } = require(path.resolve(projectRoot, 'web/vendor/sherpa/sherpa-onnx-asr.js'));
 
   // 2. Locate model directory and model files
   const candidateDirs = [
