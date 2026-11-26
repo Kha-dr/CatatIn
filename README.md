@@ -143,7 +143,9 @@ Dependensi yang masih berkembang atau berisiko berubah; dicek ulang tiap rilis C
 
 | Dependensi | Penggunaan | Risiko | Alasan |
 | --- | --- | :---: | --- |
-| **WebNN (`navigator.ml`)** | `pass2-webnn*.js` | 🔴 Tinggi | Masih dalam pengembangan: butuh flag browser, spesifikasi W3C dinamis, backend NPU DirectML belum stabil. Uji ulang `webnn` (NPU) tiap rilis Chrome/driver. |
+| **WebNN (`navigator.ml`)** | `pass2-webnn*.js` | 🔴 Tinggi | Masih dalam pengembangan: butuh flag browser, spesifikasi W3C dinamis, backend NPU DirectML belum stabil. Uji ulang `webnn` (NPU) di `benchmark.html` tiap rilis Chrome stabil / update driver DirectML. |
+
+**Status WebNN (Chrome 158, 2026-11-26):** NPU (`webnn`) tidak stabil pada graf dinamis KV-cache Whisper: `memory access out of bounds`, macet tanpa progres (uji readiness menghentikannya lewat idle timeout 180 s), sesekali lulus (init 57 s). `webnn-gpu` (FP32) jalan: RTF 0,716x, init 62 s, tetapi WebNN hanya mengambil 50/311 dan 139/579 node (sisanya CPU). Kedua engine beda konfigurasi (q4 + `freeDimensionOverrides` vs fp32); digabung bila NPU sudah jalan. Angka: [benchmarks §3.1](docs/benchmarks.md).
 | **Transformers.js 3.3.3** | `pass2-webgpu.js`, `pass2-wasm-simd.js`, `pass2-webnn*.js` | 🟡 Terkelola | Di `web/vendor/transformers/`; pantau v4. |
 | **ONNX Runtime Web** | JSEP/WASM | 🟡 Terkelola | Versi ikut Transformers.js 3.3.3. |
 | **LiteRT.js 2.6.0** | `pass2-litert.js` | 🟡 Terkelola | Di `web/vendor/litert/`; varian `i8` ditolak ML Drift WebGPU. |
