@@ -47,14 +47,3 @@ Setiap token Whisper butuh siklus JS → GPU → `mapAsync` → `argmax` JS → 
 ### 6. Ring buffer `SharedArrayBuffer` AudioWorklet ↔ Worker (Riset)
 
 - Ganti `postMessage` per chunk dengan SPSC ring buffer di atas `SharedArrayBuffer` + `Atomics` (COOP/COEP sudah aktif di `serve.js`).
-
----
-
-## Watch List Dependensi
-
-| Dependensi                 | Penggunaan                                                 |    Risiko    | Alasan                                                                       |
-| -------------------------- | ---------------------------------------------------------- | :----------: | ---------------------------------------------------------------------------- |
-| **WebNN (`navigator.ml`)** | `pass2-webnn*.js`                                          |  🔴 Tinggi   | Butuh flag browser; spesifikasi W3C masih dinamis; backend NPU belum stabil. |
-| **Transformers.js v3.3.3** | `pass2-webgpu.js`, `pass2-wasm-simd.js`, `pass2-webnn*.js` | 🟡 Terkelola | Self-host di `web/vendor/transformers/`; pantau v4.                          |
-| **ONNX Runtime Web**       | JSEP/WASM                                                  | 🟡 Terkelola | Terkunci oleh Transformers.js; sha256 di `fetch-assets.mjs`.                 |
-| **LiteRT.js 2.6.0**        | `pass2-litert.js`                                          | 🟡 Terkelola | Self-host di `web/vendor/litert/`; varian `i8` ditolak ML Drift WebGPU.      |

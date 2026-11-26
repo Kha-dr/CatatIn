@@ -13,7 +13,8 @@
 4. [Panduan Menjalankan Proyek](#panduan-menjalankan-proyek)
 5. [Struktur Proyek](#struktur-proyek)
 6. [Indeks Dokumentasi Teknis](#indeks-dokumentasi-teknis)
-7. [Lisensi](#lisensi)
+7. [Dependensi Pihak Ketiga](#dependensi-pihak-ketiga)
+8. [Lisensi](#lisensi)
 
 ---
 
@@ -129,6 +130,20 @@ catatin/
 - [docs/benchmarks.md](docs/benchmarks.md): hasil benchmark engine & model.
 - [DECISIONS.md](DECISIONS.md): Architecture Decision Records.
 - [Rencana.md](Rencana.md): backlog & eksperimen yang belum dikerjakan.
+
+---
+
+## Dependensi Pihak Ketiga
+
+Semua runtime diambil `scripts/fetch-assets.mjs` (versi & sha256 terkunci), tidak di-track git.
+
+| Dependensi | Penggunaan | Risiko | Alasan |
+| --- | --- | :---: | --- |
+| **WebNN (`navigator.ml`)** | `pass2-webnn*.js` | 🔴 Tinggi | Butuh flag browser; spesifikasi W3C masih dinamis; backend NPU belum stabil. |
+| **Transformers.js 3.3.3** | `pass2-webgpu.js`, `pass2-wasm-simd.js`, `pass2-webnn*.js` | 🟡 Terkelola | Di `web/vendor/transformers/`; pantau v4. |
+| **ONNX Runtime Web** | JSEP/WASM | 🟡 Terkelola | Versi ikut Transformers.js 3.3.3. |
+| **LiteRT.js 2.6.0** | `pass2-litert.js` | 🟡 Terkelola | Di `web/vendor/litert/`; varian `i8` ditolak ML Drift WebGPU. |
+| **sherpa-onnx 1.13.7** | Pass 1 (`sherpa-transducer.worker.js`) | 🟡 Terkelola | Glue rilis + 3 edit tercatat; upgrade = cek ulang edit. |
 
 ---
 
