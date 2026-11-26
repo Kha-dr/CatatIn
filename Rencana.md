@@ -16,8 +16,9 @@ Prinsip aktif dan pekerjaan yang belum dikerjakan. Pekerjaan selesai hanya dicat
 ## Backlog
 
 ### 1. Reproducibilitas runtime `.wasm`
-- `web/src/sherpa/sherpa-onnx-wasm-main-asr.wasm` (13 MB) dan `web/vendor/whisper-cpp/whisper.wasm` (1,2 MB) tidak punya build yang bisa diulang dari repo. Rilis CI butuh `SHERPA_WASM_URL` / `WHISPER_WASM_URL` (repo variables) yang menunjuk ke berkas dengan sha256 di `scripts/fetch-vendor.mjs`.
+- `web/src/sherpa/sherpa-onnx-wasm-main-asr.wasm` (13 MB) dan `web/vendor/whisper-cpp/whisper.wasm` (1,2 MB) tidak punya build yang bisa diulang dari repo. Rilis CI butuh `SHERPA_WASM_URL` / `WHISPER_WASM_URL` (repo variables) yang menunjuk ke berkas dengan sha256 di `scripts/fetch-assets.mjs`.
 - Ideal: Dockerfile `emscripten/emsdk` untuk keduanya dengan versi upstream terkunci.
+- `models/ggml-base-id-q8_0.bin` dan `ggml-small-id-q8_0.bin`: asal & lisensi tidak tercatat. Bukan `ggerganov/whisper.cpp` `ggml-{base,small}-q8_0.bin` (beda isi sejak byte 59, +17 byte). Catat checkpoint sumber + perintah konversi/kuantisasi, atau ganti dengan model ber-sumber jelas.
 
 ### 2. `pass2-wasm-ggml.js`: target SIMD eksplisit
 - Build CMake Emscripten saat ini memakai `GGML_SYSTEM_ARCH: UNKNOWN` (jalur generik) → decode `RTF 12.985x`. Aktifkan target SIMD/WASM eksplisit pada `ggml-cpu`.
@@ -48,5 +49,5 @@ Setiap token Whisper butuh siklus JS → GPU → `mapAsync` → `argmax` JS → 
 |---|---|:---:|---|
 | **WebNN (`navigator.ml`)** | `pass2-webnn*.js` | 🔴 Tinggi | Butuh flag browser; spesifikasi W3C masih dinamis; backend NPU belum stabil. |
 | **Transformers.js v3.3.3** | `pass2-webgpu.js`, `pass2-wasm-simd.js`, `pass2-webnn*.js` | 🟡 Terkelola | Self-host di `web/vendor/transformers/`; pantau v4. |
-| **ONNX Runtime Web** | JSEP/WASM | 🟡 Terkelola | Terkunci oleh Transformers.js; sha256 di `fetch-vendor.mjs`. |
+| **ONNX Runtime Web** | JSEP/WASM | 🟡 Terkelola | Terkunci oleh Transformers.js; sha256 di `fetch-assets.mjs`. |
 | **LiteRT.js 2.6.0** | `pass2-litert.js` | 🟡 Terkelola | Self-host di `web/vendor/litert/`; varian `i8` ditolak ML Drift WebGPU. |

@@ -5,3 +5,7 @@
 *.log
 *.wasm
 Thumbs.db
+# Upstream npm files, fetched by scripts/fetch-assets.mjs
+/web/vendor/transformers/transformers.min.js
+/web/vendor/transformers/ort-wasm-simd-threaded.jsep.mjs
+/web/vendor/litert/wasm/litert_wasm_*internal.js

@@ -3,7 +3,7 @@
 // Supports multi-channel clustering with Online EMA Centroid adaptation and Zero-Mock philosophy.
 
 const SPEAKER_CACHE_NAME = 'catetin-speaker-models-v1';
-const MISSING_MODEL_MSG = 'Model Speaker Embedding (models/speaker-embedding/campplus.onnx) belum tersedia. Jalankan: node scripts/download-speaker-model.mjs';
+const MISSING_MODEL_MSG = 'Model Speaker Embedding (models/speaker-embedding/campplus.onnx) belum tersedia. Jalankan: node scripts/fetch-assets.mjs models';
 
 // Kaldi Mel-Scale constants
 const FFT_SIZE = 512;

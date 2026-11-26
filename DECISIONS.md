@@ -92,4 +92,4 @@ Keputusan arsitektur dan aturan desain Catetin Web PWA.
 ## 6. Fokus Penuh ke Web PWA (CLI Dihapus, 2026-11-26)
 - **Keputusan:** `crates/catetin-cli`, `crates/catetin-core`, dan runtime native `native/` (sherpa-onnx + onnxruntime `.dll`/`.so`, 53 MB, di-`include_bytes!` ke biner) dihapus. Web sudah melampaui CLI (CAM++ diarization, 7 engine Pass 2).
 - **Yang dipertahankan:** hanya kode Rust yang dipakai web lewat `catetin.wasm` — `resampler.rs`, `vad.rs` (`SpeechSegmenter`), `text.rs` (`is_hallucination`, `format_utterance`) — kini mandiri di `crates/catetin-wasm` (dependensi tunggal: `log`).
-- **Konsekuensi:** tidak ada lagi biner desktop/loopback native; rilis berupa bundel `catetin-web.zip`. Runtime `.wasm` vendor tetap di luar git, diambil & diverifikasi sha256 oleh `scripts/fetch-vendor.mjs`.
+- **Konsekuensi:** tidak ada lagi biner desktop/loopback native; rilis berupa bundel `catetin-web.zip`. Runtime `.wasm` vendor tetap di luar git, diambil & diverifikasi sha256 oleh `scripts/fetch-assets.mjs`.

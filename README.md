@@ -12,6 +12,7 @@
 4. [Panduan Menjalankan Proyek](#panduan-menjalankan-proyek)
 5. [Struktur Proyek](#struktur-proyek)
 6. [Indeks Dokumentasi Teknis](#indeks-dokumentasi-teknis)
+7. [Lisensi](#lisensi)
 
 ---
 
@@ -68,14 +69,10 @@ WebNN butuh flag `chrome://flags/#web-machine-learning-neural-network` (atau `ed
 
 ### 1. Siapkan runtime & model (sekali)
 ```bash
-# Unduh runtime .wasm vendor (ORT, LiteRT) dan verifikasi sha256 semua runtime.
-# sherpa-onnx & whisper.cpp .wasm tidak punya build publik: set SHERPA_WASM_URL / WHISPER_WASM_URL bila belum ada lokal.
-node scripts/fetch-vendor.mjs
-
-# Unduh model speaker embedding CAM++ ke models/speaker-embedding/
-node scripts/download-speaker-model.mjs
+# Unduh runtime vendor (Transformers.js/ORT, LiteRT) dan model ke web/vendor/ & models/, semua dicek sha256.
+node scripts/fetch-assets.mjs            # atau: vendor | models
 ```
-Model lain (Zipformer2 ID, Whisper ONNX/GGML/TFLite) diletakkan manual di `models/` (gitignored) dan disajikan pada URL `/models/…`.
+Berkas tanpa sumber publik harus sudah ada lokal atau diberi URL lewat env: `SHERPA_WASM_URL`, `WHISPER_WASM_URL`, `GGML_BASE_ID_URL`, `GGML_SMALL_ID_URL`. Model disajikan `serve.js` pada `/models/…`.
 
 ### 2. Jalankan server lokal
 ```bash
@@ -107,7 +104,7 @@ catatin/
 ├── web/                   # PWA (index.html, benchmark.html, sw.js, src/, vendor/)
 │   └── src/engines/       # Pass2Hub + 7 engine Pass 2, mel-spectrogram, speaker-diarizer
 ├── models/                # Model lokal (gitignored), disajikan di /models/
-├── scripts/               # serve.js, fetch-vendor.mjs, download-speaker-model.mjs
+├── scripts/               # serve.js, fetch-assets.mjs
 ├── tests/                 # Skrip verifikasi whitebox & benchmark Node
 ├── docs/                  # architecture.md, benchmarks.md
 ├── Dockerfile             # Build catetin.wasm
@@ -124,3 +121,9 @@ catatin/
 * [docs/benchmarks.md](docs/benchmarks.md): hasil benchmark engine & model.
 * [DECISIONS.md](DECISIONS.md): Architecture Decision Records.
 * [Rencana.md](Rencana.md): backlog & eksperimen yang belum dikerjakan.
+
+---
+
+## Lisensi
+
+[MIT](LICENSE). Runtime pihak ketiga di `web/vendor/` dan `web/src/sherpa/` serta model di `models/` memakai lisensinya masing-masing: [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).

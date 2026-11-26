@@ -6,6 +6,14 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### Lisensi MIT & Aset Pihak Ketiga Keluar dari Git ([SELESAI & TERVERIFIKASI])
+- **Lisensi proyek:** `LICENSE` (MIT, "Catetin Contributors"); `Cargo.toml` `license = "MIT"` (sebelumnya `MIT OR Apache-2.0`).
+- **`THIRD_PARTY_LICENSES.txt` (baru):** tabel komponen + teks lisensi upstream untuk Transformers.js (Apache-2.0), ONNX Runtime Web (MIT), LiteRT.js (Apache-2.0), sherpa-onnx (Apache-2.0), whisper.cpp (MIT), plus tabel lisensi model. `release.yml` memasukkan `LICENSE` + `THIRD_PARTY_LICENSES.txt` ke `catetin-web.zip`.
+- **`scripts/fetch-assets.mjs [vendor|models]`** menggantikan `fetch-vendor.mjs` dan `download-speaker-model.mjs`: 13 berkas runtime + 16 berkas model, URL terkunci ke versi npm / commit Hugging Face, sha256 diverifikasi, unduhan di-stream ke disk (`.part` → rename).
+- **Asal model ditelusuri:** 14/16 berkas model identik byte-per-byte dengan upstream (Zipformer2 ID `spacewave`, Zipformer EN & Whisper Base `csukuangfj`, Whisper Tiny `.tflite` `litert-community`). `campplus.onnx` lokal = revisi lama `0743f30` (berkas di `main` sekarang ekspor ulang PyTorch 2.14.1), jadi URL dikunci ke revisi itu. `ggml-{base,small}-id-q8_0.bin` tidak cocok dengan berkas publik mana pun → lewat `GGML_BASE_ID_URL` / `GGML_SMALL_ID_URL`; dicatat di `Rencana.md`.
+- **Untrack 6 berkas npm** (`transformers.min.js`, `ort-wasm-simd-threaded.jsep.mjs`, 4× `litert_wasm_*internal.js`), semuanya identik dengan jsDelivr; kini di `.gitignore` dan diambil `fetch-assets.mjs`. Bundel `litert-core.mjs` / `wasm-utils.mjs` dan glue Emscripten (`whisper.js`, `web/src/sherpa/*.js`) tetap di git karena bukan berkas upstream.
+- **Verifikasi:** salinan tree bersih → `fetch-assets.mjs vendor` mengunduh 11 berkas publik dengan hash cocok dan gagal eksplisit untuk 2 berkas env-only; berkas yang dihapus lokal terunduh ulang identik; `verify-speaker-diarization` (5/5) & `verify-grade-s-a-b` (4/4) lulus; Docker build lulus; 0 tautan `.md` rusak.
+
 ### Dokumentasi Dirampingkan (Satu Sumber per Topik) ([SELESAI & TERVERIFIKASI])
 - **Dihapus:** `docs/pipeline-bottlenecks.md` (552 baris log progres "Tahap 1–6"; masih menyebut `ScriptProcessorNode` aktif). Dua ide riset yang masih terbuka (staging audio Pass 2 selama bicara, ring buffer `SharedArrayBuffer`) dipindah ke `Rencana.md` §5–6.
 - **`docs/benchmarks.md` jadi satu-satunya sumber angka** (94 → 69 baris), diperbarui ke run `benchmark.html` terbaru (8 opsi, termasuk LiteRT & WebNN-GPU). Klaim lama "WebNN Base RTF 0,487x" dan rekomendasi WebNN untuk perangkat NPU dihapus karena run terbaru menunjukkan NPU WebNN gagal.

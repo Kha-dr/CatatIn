@@ -34,12 +34,13 @@ jobs:
         env:
           SHERPA_WASM_URL: ${{ vars.SHERPA_WASM_URL }}
           WHISPER_WASM_URL: ${{ vars.WHISPER_WASM_URL }}
-        run: node scripts/fetch-vendor.mjs
+        run: node scripts/fetch-assets.mjs vendor
 
       - name: Package web bundle
         run: |
           mkdir -p dist
           cd web && zip -9 -r ../dist/catetin-web.zip . -x 'sample-*.wav'
+          cd .. && zip -9 dist/catetin-web.zip LICENSE THIRD_PARTY_LICENSES.txt
 
       - name: Run Semantic Release
         env:

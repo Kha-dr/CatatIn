@@ -541,7 +541,7 @@ try {
     'web/src/app.js',
     'web/src/components/transcript-view.js',
     'web/sw.js',
-    'scripts/download-speaker-model.mjs'
+    'scripts/fetch-assets.mjs'
   ];
 
   for (const rel of auditedFiles) {
