@@ -143,9 +143,13 @@ export class Pass2LiteRtEngine extends Pass2Engine {
       let encoderOutputs = [];
       let maskTensor = null;
       let tokens = [];
+      // Per-step cost split: decoder run, GPU->CPU logits readback, JS argmax.
+      const decodeProfile = { encodeMs: 0, steps: 0, decodeRunMs: 0, readbackMs: 0, argmaxMs: 0, readbackMB: 0 };
 
       try {
+        const tEnc = performance.now();
         const rawEnc = await this.compiledModel.signatures.encode.run(inputTensor);
+        decodeProfile.encodeMs = performance.now() - tEnc;
         encoderOutputs = toTensorList(rawEnc);
         const encoderHidden = encoderOutputs[0];
         if (!encoderHidden) {
@@ -189,6 +193,7 @@ export class Pass2LiteRtEngine extends Pass2Engine {
           let nextId = WHISPER_PAD_TOKEN_ID;
 
           try {
+            const tRun = performance.now();
             const rawDec = await this.compiledModel.signatures.decode.run({
               args_0: encoderHidden,
               args_1: tokenTensor,
@@ -198,8 +203,15 @@ export class Pass2LiteRtEngine extends Pass2Engine {
             if (!decOutputs.length || !decOutputs[0]) {
               throw new Error('LiteRT.js: signature decode tidak menghasilkan tensor keluaran.');
             }
+            const tRead = performance.now();
+            // On WebGPU run() may return before the GPU finishes; this wait then includes that compute.
             cpuOut = await decOutputs[0].moveTo('wasm');
             const logits = cpuOut.toTypedArray();
+            const tArg = performance.now();
+            decodeProfile.decodeRunMs += tRead - tRun;
+            decodeProfile.readbackMs += tArg - tRead;
+            decodeProfile.readbackMB += logits.byteLength / 1048576;
+            decodeProfile.steps++;
             const pos = tokens.length - 1;
             const offset = pos * WHISPER_VOCAB_SIZE;
             let maxVal = -Infinity;
@@ -212,6 +224,7 @@ export class Pass2LiteRtEngine extends Pass2Engine {
               }
             }
             nextId = maxIdx;
+            decodeProfile.argmaxMs += performance.now() - tArg;
           } finally {
             tokenTensor.delete();
             decOutputs.forEach((o) => o?.delete?.());
@@ -233,11 +246,16 @@ export class Pass2LiteRtEngine extends Pass2Engine {
       const text = this.tokenizer.decode(tokens, { skip_special_tokens: true }).trim();
       const latencyMs = Math.round(performance.now() - start);
 
+      for (const k of ['encodeMs', 'decodeRunMs', 'readbackMs', 'argmaxMs', 'readbackMB']) {
+        decodeProfile[k] = Math.round(decodeProfile[k] * 10) / 10;
+      }
+
       return {
         text,
         latencyMs,
         melLatencyMs,
         modelLatencyMs,
+        decodeProfile,
         backend: this.deviceType
       };
     }

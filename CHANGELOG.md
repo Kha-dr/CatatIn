@@ -6,6 +6,17 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### DSP Audio Pindah ke AudioWorklet & Profil Decode LiteRT ([SELESAI & TERVERIFIKASI di Node; uji Chrome belum])
+- **DSP keluar dari main thread:** `audio-capture.worklet.js` kini memegang satu instans `catetin.wasm` per stream (bytes via `processorOptions`) dan menjalankan resample → RMS → segmenter + potong turn 4,5 s di audio thread; main thread hanya menerima pesan `frame` (`rms`, `speaking`, `durationS`, PCM 16k saat bicara, `utterances`) dengan buffer ter-transfer. `audio-engine.js` hanya mengurus kepemilikan turn, callback, dan helper teks (`isHallucination`, `formatUtterance`).
+- **API async:** `flushUtterance()`, `pause()`, `stopSession()`, `_removeTabAudio()` kini async (flush = round-trip ke worklet); `app.js` meng-`await` `stopSession()` dan `pause()` sehingga utterance terakhir tiba sebelum `resetSpeakers()`.
+- **Zero Silent Fallback:** fallback diam-diam ke `ScriptProcessorNode` (deprecated) saat AudioWorklet gagal dimuat dihapus; kini error eksplisit. `onprocessorerror` dilog dan melepas flush yang menunggu agar stop/pause tidak menggantung.
+- **Bug ditemukan saat uji:** menutup port tepat setelah mengirim `close` dapat membuang pesan itu (worklet tidak pernah membebaskan state WASM); port kini tidak ditutup, worklet mengembalikan `false` dari `process()`.
+- **Edge case diperbaiki:** bila potong 4,5 s dan akhir turn alami terjadi di blok yang sama, kode lama mengirim utterance kedua dari buffer yang sudah tertimpa; kini keduanya dikirim dengan datanya masing-masing.
+- **LiteRT:** `transcribe()` mengembalikan `decodeProfile` (`encodeMs`, `steps`, `decodeRunMs`, `readbackMs`, `readbackMB`, `argmaxMs`); `benchmark.html` mencetaknya. Temuan statis: tiap token menyalin logits penuh `[1×128×51.865]` f32 (~26,6 MB) ke CPU.
+- **Rencana:** #4 diganti "ukur LiteRT per step, lalu putuskan"; #5 (staging audio, hemat ~20 ms dari 2–4 s decode) dibuang; #6 selesai lewat pemindahan DSP.
+- **Docs & telemetri:** diagram thread `docs/architecture.md` disesuaikan dengan kode (sebelumnya menggambarkan ring buffer `SharedArrayBuffer` dan staging Pass 2 yang tidak ada); aturan VAD dikoreksi (~360 ms hening + 180 ms hangover, bukan 1,2–2,4 s). Label heap WASM di telemetri kini menyebut instans main-thread. Pesan error `pass2-wasm-ggml.js` dan `tests/verify-wasm-ggml.mjs` tidak lagi merujuk `build-whisper-wasm.ps1` yang sudah dihapus. Cache `sw.js` → `v17`.
+- **Verifikasi:** `tests/verify-audio-worklet.mjs --parity 3839857` (baru): 8/8 lulus, termasuk paritas penuh 149 event (VAD, chunk Pass 1, akhir turn, utterance — hash identik) antara engine main-thread lama dan worklet baru pada `sample-indonesia-16k.wav`; pause menghentikan frame; tanpa AudioWorklet → error. `verify-grade-s-a-b` (gate ping-pong usang diganti rujukan ke tes baru), `verify-speaker-diarization`, `verify-wasm-ggml`, `verify-direct-ort`, `bench-unit1` lulus.
+
 ### Tidak Ada Berkas Pihak Ketiga di Git ([SELESAI & TERVERIFIKASI])
 - **Untrack semua sisa kode pihak ketiga:** `web/vendor/` kini di-`.gitignore` utuh (0 berkas ter-track); `version.json` (tidak dibaca kode mana pun) dihapus.
 - **Asal ditelusuri & dipin di `scripts/fetch-assets.mjs`:**

@@ -406,68 +406,10 @@ try {
     throw new Error('Gagal mendaftarkan catetin-capture-processor dalam AudioWorklet scope');
   }
 
-  const processor = new RegisteredProcessorClass();
-  if (processor.bufferSize !== 4096 || processor.pool.length !== 2) {
-    throw new Error('Konfigurasi CatetinCaptureProcessor tidak sesuai (harus bufferSize: 4096, pool: 2)');
-  }
-
-  // Uji pengiriman 32 quantum × 128 sampel = 4096 sampel
-  const quantumSize = 128;
-  const totalQuantums = 32;
-
-  for (let q = 0; q < totalQuantums; q++) {
-    const quantumData = new Float32Array(quantumSize);
-    for (let i = 0; i < quantumSize; i++) {
-      quantumData[i] = (q * quantumSize + i) / 4096.0;
-    }
-    const inputChannels = [quantumData];
-    const inputs = [inputChannels];
-
-    processor.process(inputs);
-  }
-
-  // Tepat 1 pesan harus terkirim saat 4096 sampel terpenuhi
-  if (processor.port.messages.length !== 1) {
-    throw new Error(`Diharapkan tepat 1 pesan terkirim ke port, didapat: ${processor.port.messages.length}`);
-  }
-
-  const emittedBuf1 = processor.port.messages[0];
-  if (!(emittedBuf1 instanceof Float32Array) || emittedBuf1.length !== 4096) {
-    throw new Error(`Tipe atau panjang buffer yang dipost salah: length=${emittedBuf1?.length}`);
-  }
-
-  // Periksa integritas sampel
-  let sampleMatches = true;
-  for (let i = 0; i < 4096; i++) {
-    const expected = i / 4096.0;
-    if (Math.abs(emittedBuf1[i] - expected) > 1e-6) {
-      sampleMatches = false;
-      break;
-    }
-  }
-  if (!sampleMatches) {
-    throw new Error('Data sampel yang diterima dari AudioWorklet tidak sesuai!');
-  }
-
-  // Uji ping-pong: kirim 32 quantum kedua
-  for (let q = 0; q < totalQuantums; q++) {
-    const quantumData = new Float32Array(quantumSize);
-    quantumData.fill(0.5);
-    processor.process([[quantumData]]);
-  }
-
-  if (processor.port.messages.length !== 2) {
-    throw new Error(`Diharapkan 2 pesan terkirim setelah batch kedua, didapat: ${processor.port.messages.length}`);
-  }
-
-  const emittedBuf2 = processor.port.messages[1];
-  if (emittedBuf1 === emittedBuf2) {
-    throw new Error('CatetinCaptureProcessor tidak melakukan ping-pong antar pool buffer (mengembalikan instans buffer yang sama)!');
-  }
-
-  testReport.gate4_worker_worklet.details.push('CatetinCaptureProcessor: Registrasi berhasil ke audio-capture-processor');
-  testReport.gate4_worker_worklet.details.push('CatetinCaptureProcessor: Akumulasi 32 quantum × 128 = 4096 sampel memicu tepat 1x postMessage');
-  testReport.gate4_worker_worklet.details.push('CatetinCaptureProcessor: Ping-pong double-buffering antar pool[0] dan pool[1] berfungsi 100% tanpa alokasi baru');
+  // Perilaku DSP worklet (resample, VAD, segmenter di audio thread) diuji dengan catetin.wasm asli
+  // + paritas terhadap engine main-thread lama di tests/verify-audio-worklet.mjs.
+  testReport.gate4_worker_worklet.details.push('CatetinCaptureProcessor: Registrasi berhasil ke catetin-capture-processor');
+  testReport.gate4_worker_worklet.details.push('CatetinCaptureProcessor: perilaku DSP diverifikasi terpisah oleh tests/verify-audio-worklet.mjs');
 
   gate4Passed = true;
 } catch (err) {

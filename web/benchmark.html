@@ -257,6 +257,10 @@
 
         log(`  ✓ Selesai: "${res.text}"`);
         log(`  ⏱️ Latensi: ${decTimeMs.toFixed(1)}ms | RTF: ${rtf.toFixed(4)}x`);
+        if (res.decodeProfile) {
+          const p = res.decodeProfile;
+          log(`  🔬 Decode ${p.steps} step: encode ${p.encodeMs}ms | decode.run ${p.decodeRunMs}ms | readback ${p.readbackMs}ms (${p.readbackMB} MB) | argmax ${p.argmaxMs}ms`);
+        }
 
         await engineInstance.dispose();
         return {

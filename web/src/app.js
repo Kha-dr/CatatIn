@@ -582,7 +582,7 @@ class CatetinApp {
     }
 
     if (this.isRecording) {
-      this.audio.stopSession();
+      await this.audio.stopSession();
       if (typeof this.onnx.resetSpeakers === 'function') {
         this.onnx.resetSpeakers();
       }
@@ -662,11 +662,11 @@ class CatetinApp {
     }
   }
 
-  togglePause() {
+  async togglePause() {
     if (!this.isRecording) return;
     this.isPaused = !this.isPaused;
     if (this.isPaused) {
-      this.audio.pause();
+      await this.audio.pause();
       this.btnPause.textContent = 'Lanjut';
       this.btnPause.classList.add('active');
       this.transcriptView.clearLiveTurn();

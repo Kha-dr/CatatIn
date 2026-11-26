@@ -1,5 +1,7 @@
-// audio-engine.js - WebAudio Capture & catetin.wasm DSP Driver
-// Per-source resampler & segmenter isolation, zero fallback, zero dead buffers.
+// audio-engine.js - WebAudio capture driver.
+// DSP (resample -> 16 kHz, RMS, speech segmenter) runs per stream inside the AudioWorklet
+// (workers/audio-capture.worklet.js). This thread only routes results and runs the text
+// helpers of catetin.wasm (hallucination filter, formatter).
 
 export class AudioEngine {
   constructor() {
@@ -10,24 +12,19 @@ export class AudioEngine {
 
     // Microphone state & isolated DSP context
     this.micStream = null;
-    this.micCtx = null; // { stream, sourceNode, processorNode, resampler, segmenter, label, isSpeaking, turnSpeechSamples }
+    this.micCtx = null; // { stream, sourceNode, processorNode, label, isSpeaking, turnActive, flushWaiters }
     this.micEnabled = false;
 
-    // Multi-tab audio map: id -> { id, stream, sourceNode, processorNode, resampler, segmenter, label, trackLabel, isSpeaking, turnSpeechSamples }
+    // Multi-tab audio map: id -> { id, stream, sourceNode, processorNode, label, trackLabel, isSpeaking, turnActive, flushWaiters }
     this.tabStreams = new Map();
     this.tabCounter = 0;
 
-    // Silent gain node to keep ScriptProcessor alive without playing audio through speakers
+    // Silent gain node keeps the AudioWorklet graph pulled without playing audio through speakers
     this.silentGainNode = null;
 
-    // WASM Module & shared scratch pointers (used synchronously on the main audio callback thread)
+    // catetin.wasm: raw bytes for each worklet node, plus a main-thread instance for text helpers
+    this.wasmBytes = null;
     this.wasm = null;
-    this.inBufPtr = 0;
-    this.inBufCap = 8192;
-    this.resampleBufPtr = 0;
-    this.resampleBufCap = 16384;
-    this.utteranceBufPtr = 0;
-    this.utteranceBufCap = 160000; // 10s at 16kHz
 
     // Callbacks & Telemetry
     this.onVolume = null;          // (level: number) => void
@@ -42,19 +39,9 @@ export class AudioEngine {
     this.isSpeaking = false;
     this.transducerOwner = null;
 
-    // Cached typed array views over WASM memory to avoid per-tick heap allocations
-    this._memF32 = null;
     this._memU8 = null;
     this.textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
     this.textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
-  }
-
-  _getMemF32() {
-    if (!this.wasm || !this.wasm.memory) return null;
-    if (!this._memF32 || this._memF32.buffer !== this.wasm.memory.buffer) {
-      this._memF32 = new Float32Array(this.wasm.memory.buffer);
-    }
-    return this._memF32;
   }
 
   _getMemU8() {
@@ -71,13 +58,9 @@ export class AudioEngine {
     if (!response.ok) {
       throw new Error(`Gagal mengunduh ${wasmPath} (HTTP ${response.status})`);
     }
-    const wasmModule = await WebAssembly.instantiateStreaming(response);
-    this.wasm = wasmModule.instance.exports;
-
-    // Allocate shared synchronous scratch buffers in WASM linear memory
-    this.inBufPtr = this.wasm.catetin_alloc_f32(this.inBufCap);
-    this.resampleBufPtr = this.wasm.catetin_alloc_f32(this.resampleBufCap);
-    this.utteranceBufPtr = this.wasm.catetin_alloc_f32(this.utteranceBufCap);
+    this.wasmBytes = await response.arrayBuffer();
+    const { instance } = await WebAssembly.instantiate(this.wasmBytes, {});
+    this.wasm = instance.exports;
 
     if (this.onLog) {
       this.onLog('INFO', 'catetin.wasm (C-ABI) berhasil dimuat.');
@@ -95,93 +78,129 @@ export class AudioEngine {
     if (this.audioCtx.state === 'suspended') {
       await this.audioCtx.resume();
     }
-    if (!this.workletReady && this.audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
-      try {
-        const workletUrl = new URL('./workers/audio-capture.worklet.js', import.meta.url).href;
-        await this.audioCtx.audioWorklet.addModule(workletUrl);
-        this.workletReady = true;
-      } catch (workletErr) {
-        console.warn('[AudioEngine] Gagal memuat AudioWorklet module:', workletErr);
-        this.workletReady = false;
+    if (!this.workletReady) {
+      if (!this.audioCtx.audioWorklet || typeof AudioWorkletNode === 'undefined') {
+        throw new Error('Peramban ini tidak mendukung AudioWorklet; perekaman tidak dapat dimulai.');
       }
+      const workletUrl = new URL('./workers/audio-capture.worklet.js', import.meta.url).href;
+      try {
+        await this.audioCtx.audioWorklet.addModule(workletUrl);
+      } catch (err) {
+        throw new Error(`Gagal memuat AudioWorklet (${workletUrl}): ${err.message}`);
+      }
+      this.workletReady = true;
     }
   }
 
   _createStreamDspContext(stream, label) {
-    if (!this.wasm) {
+    if (!this.wasmBytes) {
       throw new Error('Modul DSP catetin.wasm belum dimuat.');
     }
-    const resampler = this.wasm.catetin_resampler_new(this.audioCtx.sampleRate, 1, 16000);
-    const segmenter = this.wasm.catetin_segmenter_new(16000);
     const ctx = {
       stream,
       label,
-      resampler,
-      segmenter,
       sourceNode: null,
       processorNode: null,
       isSpeaking: false,
-      turnSpeechSamples: 0
+      turnActive: false,
+      flushWaiters: []
     };
     this._setupStreamPipeline(ctx);
     return ctx;
   }
 
-  _destroyStreamDspContext(ctx, flushRemaining = true) {
+  async _destroyStreamDspContext(ctx, flushRemaining = true) {
     if (!ctx) return;
     if (flushRemaining) {
-      this._flushContextUtterance(ctx);
+      await this._flushContextUtterance(ctx);
     }
     try {
-      if (ctx.processorNode?.port) {
-        try {
-          ctx.processorNode.port.onmessage = null;
-          ctx.processorNode.port.close();
-        } catch (err) {
-          console.warn(err);
-        }
+      if (ctx.processorNode) {
+        // Do not close the port here: closing can drop the queued 'close' message. The worklet
+        // frees its WASM state and returns false from process(), which ends the node.
+        ctx.processorNode.port.postMessage({ type: 'close' });
+        ctx.processorNode.port.onmessage = null;
+        ctx.processorNode.disconnect();
       }
-      if (ctx.processorNode) ctx.processorNode.disconnect();
       if (ctx.sourceNode) ctx.sourceNode.disconnect();
       if (ctx.stream) ctx.stream.getTracks().forEach(t => t.stop());
     } catch (err) {
       console.error(`[AudioEngine] Error memutus node ${ctx.label}:`, err);
     }
-    if (this.wasm) {
-      if (ctx.resampler) {
-        this.wasm.catetin_resampler_free(ctx.resampler);
-        ctx.resampler = 0;
-      }
-      if (ctx.segmenter) {
-        this.wasm.catetin_segmenter_free(ctx.segmenter);
-        ctx.segmenter = 0;
-      }
-    }
+    ctx.processorNode = null;
     ctx.isSpeaking = false;
-    ctx.turnSpeechSamples = 0;
+    ctx.turnActive = false;
   }
 
+  // Ask the worklet for its pending speech; resolves after the 'flushed' reply is handled.
   _flushContextUtterance(ctx) {
-    if (!ctx || !this.wasm || !ctx.segmenter) return;
-    const utteranceLen = this.wasm.catetin_segmenter_flush(
-      ctx.segmenter,
-      this.utteranceBufPtr,
-      this.utteranceBufCap
-    );
-    if (ctx.turnSpeechSamples > 0 && this.transducerOwner === ctx.label) {
+    if (!ctx || !ctx.processorNode) return Promise.resolve();
+    return new Promise((resolve) => {
+      ctx.flushWaiters.push(resolve);
+      ctx.processorNode.port.postMessage({ type: 'flush' });
+    });
+  }
+
+  _endTurn(ctx) {
+    if (ctx.turnActive && this.transducerOwner === ctx.label) {
       this.transducerOwner = null;
-      if (this.onTurnFinished) {
-        this.onTurnFinished(ctx.label);
+      if (this.onTurnFinished) this.onTurnFinished(ctx.label);
+    }
+    ctx.turnActive = false;
+  }
+
+  _onWorkletMessage(ctx, msg) {
+    if (msg.type === 'flushed') {
+      this._endTurn(ctx);
+      ctx.isSpeaking = false;
+      if (msg.utterance && this.onUtteranceReady) {
+        this.onUtteranceReady(msg.utterance, ctx.label);
+      }
+      const waiter = ctx.flushWaiters.shift();
+      if (waiter) waiter();
+      return;
+    }
+    if (msg.type !== 'frame' || !this.isRunning || this.isPaused) return;
+
+    const { rms, speaking, durationS, pcm, utterances } = msg;
+    if (this.onVolume) {
+      this.onVolume(Math.min(1.0, rms * 5.0));
+    }
+
+    if (speaking) {
+      if (!this.transducerOwner) {
+        this.transducerOwner = ctx.label;
+      }
+      ctx.turnActive = true;
+      if (this.transducerOwner === ctx.label && this.onTransducerChunk && pcm) {
+        this.onTransducerChunk(pcm, ctx.label, durationS);
+      }
+    } else {
+      this._endTurn(ctx);
+    }
+
+    if (speaking !== ctx.isSpeaking) {
+      ctx.isSpeaking = speaking;
+      this._recomputeGlobalSpeaking(rms);
+      if (this.onLog) {
+        this.onLog('VAD', speaking ? `Suara terdeteksi pada [${ctx.label}] (RMS: ${rms.toFixed(3)})` : `Suara berhenti pada [${ctx.label}].`);
       }
     }
-    ctx.turnSpeechSamples = 0;
-    ctx.isSpeaking = false;
 
-    if (utteranceLen > 0 && this.onUtteranceReady) {
-      const outOffset = this.utteranceBufPtr / 4;
-      const latestMem = this._getMemF32();
-      const utterance = new Float32Array(latestMem.subarray(outOffset, outOffset + utteranceLen));
-      this.onUtteranceReady(utterance, ctx.label);
+    if (speaking && this.onSpeechProgress) {
+      this.onSpeechProgress({ speaker: ctx.label, durationS, rms });
+    }
+
+    for (const u of utterances) {
+      this._endTurn(ctx);
+      if (this.onLog) {
+        this.onLog('QUEUE', u.reason === 'early'
+          ? `Turn dipotong pada 4.5s [${ctx.label}] -> Kirim ke ASR Worker`
+          : `Turn selesai [${(u.pcm.length / 16000).toFixed(1)}s, ${ctx.label}] -> Kirim ke ASR Worker`);
+      }
+      if (this.onUtteranceReady) {
+        this.onUtteranceReady(u.pcm, ctx.label);
+      }
     }
   }
 
@@ -196,12 +215,21 @@ export class AudioEngine {
     }
   }
 
+  _allContexts() {
+    return [this.micCtx, ...this.tabStreams.values()].filter(Boolean);
+  }
+
+  _setActive(ctx) {
+    ctx.processorNode?.port.postMessage({ type: 'active', value: this.isRunning && !this.isPaused });
+  }
+
   async startSession() {
     await this.initWasm();
     await this._ensureAudioContext();
 
     this.isRunning = true;
     this.isPaused = false;
+    this._allContexts().forEach((ctx) => this._setActive(ctx));
 
     if (this.onLog) {
       this.onLog('AUDIO', `Sesi dimulai (SampleRate: ${this.audioCtx.sampleRate}Hz -> 16000Hz).`);
@@ -235,10 +263,11 @@ export class AudioEngine {
         throw err;
       }
     } else {
-      this._destroyStreamDspContext(this.micCtx, true);
+      const ctx = this.micCtx;
       this.micCtx = null;
       this.micStream = null;
       this.micEnabled = false;
+      await this._destroyStreamDspContext(ctx, true);
       this._recomputeGlobalSpeaking(0);
 
       if (this.tabStreams.size === 0) {
@@ -280,8 +309,8 @@ export class AudioEngine {
           if (this.onLog) {
             this.onLog('STREAM', `Tab "${trackLabel}" sudah aktif, memperbarui stream.`);
           }
-          this._destroyStreamDspContext(entry, false);
           this.tabStreams.delete(id);
+          await this._destroyStreamDspContext(entry, false);
           break;
         }
       }
@@ -297,7 +326,9 @@ export class AudioEngine {
       this.tabStreams.set(tabId, ctx);
 
       audioTrack.onended = () => {
-        this._removeTabAudio(tabId);
+        this._removeTabAudio(tabId).catch((err) => {
+          if (this.onLog) this.onLog('ERROR', `Gagal menutup ${label}: ${err.message}`);
+        });
       };
 
       if (this.onTabsChanged) {
@@ -317,12 +348,12 @@ export class AudioEngine {
     }
   }
 
-  _removeTabAudio(tabId) {
+  async _removeTabAudio(tabId) {
     const entry = this.tabStreams.get(tabId);
     if (!entry) return;
 
     // Flush hanya segmenter milik tab ini, tidak menyentuh mic (#16)
-    this._destroyStreamDspContext(entry, true);
+    await this._destroyStreamDspContext(entry, true);
     this.tabStreams.delete(tabId);
     this._recomputeGlobalSpeaking(0);
 
@@ -345,164 +376,28 @@ export class AudioEngine {
     const sourceNode = this.audioCtx.createMediaStreamSource(ctx.stream);
     ctx.sourceNode = sourceNode;
 
-    if (this.workletReady && typeof AudioWorkletNode !== 'undefined') {
-      const workletNode = new AudioWorkletNode(this.audioCtx, 'catetin-capture-processor');
-      workletNode.port.onmessage = (e) => {
-        if (e.data instanceof Float32Array) {
-          this._processInputSamples(ctx, e.data);
-        }
-      };
-      sourceNode.connect(workletNode);
-      workletNode.connect(this.silentGainNode);
-      ctx.processorNode = workletNode;
-    } else {
-      const bufferSize = 4096;
-      const processor = this.audioCtx.createScriptProcessor(bufferSize, 1, 1);
-      processor.onaudioprocess = (event) => {
-        this._processInputSamples(ctx, event.inputBuffer.getChannelData(0));
-      };
-      sourceNode.connect(processor);
-      processor.connect(this.silentGainNode);
-      ctx.processorNode = processor;
-    }
+    const workletNode = new AudioWorkletNode(this.audioCtx, 'catetin-capture-processor', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      channelCount: 1,
+      processorOptions: { wasmBytes: this.wasmBytes }
+    });
+    workletNode.port.onmessage = (e) => this._onWorkletMessage(ctx, e.data);
+    workletNode.onprocessorerror = (event) => {
+      if (this.onLog) this.onLog('ERROR', `AudioWorklet [${ctx.label}] berhenti: ${event.message || 'processorerror'}`);
+      // A dead processor never answers 'flush'; release waiters so stop/pause cannot hang.
+      ctx.flushWaiters.splice(0).forEach((resolve) => resolve());
+    };
+    sourceNode.connect(workletNode);
+    workletNode.connect(this.silentGainNode);
+    ctx.processorNode = workletNode;
+    this._setActive(ctx);
   }
 
-  _processInputSamples(ctx, inputData) {
-    if (!this.isRunning || this.isPaused || !ctx.resampler || !ctx.segmenter) return;
-
-    const memF32 = this._getMemF32();
-    if (!memF32) return;
-
-    const inOffset = this.inBufPtr / 4;
-    const len = Math.min(inputData.length, this.inBufCap);
-    if (inputData.length <= this.inBufCap) {
-      memF32.set(inputData, inOffset);
-    } else {
-      memF32.set(inputData.subarray(0, len), inOffset);
-    }
-
-    // Resample input -> 16kHz mono menggunakan resampler khusus stream ini
-    const resampledLen = this.wasm.catetin_resampler_process(
-      ctx.resampler,
-      this.inBufPtr,
-      len,
-      this.resampleBufPtr,
-      this.resampleBufCap
-    );
-
-    if (resampledLen <= 0) return;
-
-    const rms = this.wasm.catetin_vad_frame_rms(this.resampleBufPtr, resampledLen);
-
-    if (this.onVolume) {
-      this.onVolume(Math.min(1.0, rms * 5.0));
-    }
-
-    // Feed segmenter khusus stream ini
-    const utteranceLen = this.wasm.catetin_segmenter_feed(
-      ctx.segmenter,
-      this.resampleBufPtr,
-      resampledLen,
-      this.utteranceBufPtr,
-      this.utteranceBufCap
-    );
-
-    const speaking = this.wasm.catetin_segmenter_is_speaking(ctx.segmenter) === 1;
-
-    if (speaking) {
-      if (!this.transducerOwner) {
-        this.transducerOwner = ctx.label;
-      }
-      ctx.turnSpeechSamples += resampledLen;
-      if (this.transducerOwner === ctx.label && this.onTransducerChunk) {
-        const resOffset = this.resampleBufPtr / 4;
-        const currentMem = this._getMemF32();
-        const resampledView = currentMem.subarray(resOffset, resOffset + resampledLen);
-        this.onTransducerChunk(resampledView, ctx.label, ctx.turnSpeechSamples / 16000);
-      }
-    } else {
-      if (ctx.turnSpeechSamples > 0) {
-        if (this.transducerOwner === ctx.label) {
-          this.transducerOwner = null;
-          if (this.onTurnFinished) {
-            this.onTurnFinished(ctx.label);
-          }
-        }
-      }
-      ctx.turnSpeechSamples = 0;
-    }
-
-    if (speaking !== ctx.isSpeaking) {
-      ctx.isSpeaking = speaking;
-      this._recomputeGlobalSpeaking(rms);
-      if (this.onLog) {
-        this.onLog('VAD', speaking ? `Suara terdeteksi pada [${ctx.label}] (RMS: ${rms.toFixed(3)})` : `Suara berhenti pada [${ctx.label}].`);
-      }
-    }
-
-    if (speaking) {
-      const durS = ctx.turnSpeechSamples / 16000;
-      if (this.onSpeechProgress) {
-        this.onSpeechProgress({
-          speaker: ctx.label,
-          durationS: durS,
-          rms
-        });
-      }
-
-      // Potong turn lebih awal pada >= 4.5s jika terdapat penurunan energi (< 0.005)
-      if (durS >= 4.5 && rms < 0.005) {
-        const earlyLen = this.wasm.catetin_segmenter_flush(
-          ctx.segmenter,
-          this.utteranceBufPtr,
-          this.utteranceBufCap
-        );
-        if (earlyLen > 0) {
-          if (this.transducerOwner === ctx.label) {
-            this.transducerOwner = null;
-            if (this.onTurnFinished) this.onTurnFinished(ctx.label);
-          }
-          ctx.turnSpeechSamples = 0;
-          const outOffset = this.utteranceBufPtr / 4;
-          const latestMem = this._getMemF32();
-          const utterance = new Float32Array(latestMem.subarray(outOffset, outOffset + earlyLen));
-
-          if (this.onLog) {
-            this.onLog('QUEUE', `Turn dipotong pada 4.5s [${ctx.label}] -> Kirim ke ASR Worker`);
-          }
-
-          if (this.onUtteranceReady) {
-            this.onUtteranceReady(utterance, ctx.label);
-          }
-        }
-      }
-    }
-
-    // Spoken turn endpointed by natural silence or 9s limit
-    if (utteranceLen > 0) {
-      if (this.transducerOwner === ctx.label) {
-        this.transducerOwner = null;
-        if (this.onTurnFinished) this.onTurnFinished(ctx.label);
-      }
-      ctx.turnSpeechSamples = 0;
-      const outOffset = this.utteranceBufPtr / 4;
-      const latestMem = this._getMemF32();
-      const utterance = new Float32Array(latestMem.subarray(outOffset, outOffset + utteranceLen));
-
-      if (this.onLog) {
-        const durS = (utteranceLen / 16000).toFixed(1);
-        this.onLog('QUEUE', `Turn selesai [${durS}s, ${ctx.label}] -> Kirim ke ASR Worker`);
-      }
-
-      if (this.onUtteranceReady) {
-        this.onUtteranceReady(utterance, ctx.label);
-      }
-    }
-  }
-
-  pause() {
+  async pause() {
     this.isPaused = true;
-    this.flushUtterance();
+    this._allContexts().forEach((ctx) => this._setActive(ctx));
+    await this.flushUtterance();
     if (this.onVadSpeaking) this.onVadSpeaking(false, 0);
     if (this.onVolume) this.onVolume(0);
     if (this.onLog) this.onLog('AUDIO', 'Sesi dijeda.');
@@ -510,34 +405,27 @@ export class AudioEngine {
 
   resume() {
     this.isPaused = false;
+    this._allContexts().forEach((ctx) => this._setActive(ctx));
     if (this.onLog) this.onLog('AUDIO', 'Sesi dilanjutkan.');
   }
 
-  flushUtterance() {
-    if (this.micCtx) {
-      this._flushContextUtterance(this.micCtx);
-    }
-    for (const entry of this.tabStreams.values()) {
-      this._flushContextUtterance(entry);
-    }
+  async flushUtterance() {
+    await Promise.all(this._allContexts().map((ctx) => this._flushContextUtterance(ctx)));
     this._recomputeGlobalSpeaking(0);
   }
 
-  stopSession() {
+  async stopSession() {
     this.isRunning = false;
     this.isPaused = false;
 
-    if (this.micCtx) {
-      this._destroyStreamDspContext(this.micCtx, true);
-      this.micCtx = null;
-    }
+    const contexts = this._allContexts();
+    this.micCtx = null;
     this.micStream = null;
     this.micEnabled = false;
-
-    for (const entry of this.tabStreams.values()) {
-      this._destroyStreamDspContext(entry, true);
-    }
     this.tabStreams.clear();
+    // isRunning is already false, so flushed utterances are still delivered but new frames are dropped.
+    await Promise.all(contexts.map((ctx) => this._destroyStreamDspContext(ctx, true)));
+
     this.isSpeaking = false;
     this.transducerOwner = null;
     if (this.audioCtx && this.audioCtx.state === 'running') {

@@ -36,7 +36,6 @@ async function runVerification() {
   console.log('--- Memeriksa GATE 1: Anti-Mock & Static C-ABI Check ---');
   const engineJsPath = path.resolve(projectRoot, 'web/src/engines/pass2-wasm-ggml.js');
   const serveJsPath = path.resolve(projectRoot, 'scripts/serve.js');
-  const buildPs1Path = path.resolve(projectRoot, 'scripts/build-whisper-wasm.ps1');
 
   if (!fs.existsSync(engineJsPath)) {
     recordCheck(results.gate1, 'pass2-wasm-ggml.js exists', false, `Berkas tidak ditemukan di: ${engineJsPath}`);
@@ -78,9 +77,6 @@ async function runVerification() {
     recordCheck(results.gate1, "serve.js handles '.bin': 'application/octet-stream'", hasBinMime, hasBinMime ? 'MIME .bin terkonfigurasi' : 'MIME .bin hilang');
   }
 
-  // Check scripts/build-whisper-wasm.ps1
-  const buildPs1Exists = fs.existsSync(buildPs1Path);
-  recordCheck(results.gate1, 'scripts/build-whisper-wasm.ps1 exists on disk', buildPs1Exists, buildPs1Exists ? buildPs1Path : 'File hilang');
 
   results.gate1.passed = results.gate1.checks.every(c => c.passed);
   console.log(`Hasil Gate 1: ${results.gate1.passed ? 'PASSED (100%)' : 'FAILED'}\n`);
@@ -182,7 +178,7 @@ async function runVerification() {
 
   // Honest uncompiled binary check:
   // When web/vendor/whisper-cpp/whisper.js is not compiled, engine.init('Xenova/whisper-base')
-  // must throw an honest error mentioning scripts/build-whisper-wasm.ps1,
+  // must throw an honest error mentioning scripts/fetch-assets.mjs,
   // leaving engine.available === false and engine.isReady === false.
   try {
     const engineModuleUrl = pathToFileURL(engineJsPath).href;
@@ -202,10 +198,10 @@ async function runVerification() {
         errMsg = err.message || '';
       }
 
-      const mentionsBuildScript = errMsg.includes('scripts/build-whisper-wasm.ps1');
+      const mentionsBuildScript = errMsg.includes('scripts/fetch-assets.mjs');
       recordCheck(
         results.gate3,
-        'init("Xenova/whisper-base") melempar error jujur yang menyebut scripts/build-whisper-wasm.ps1',
+        'init("Xenova/whisper-base") melempar error jujur yang menyebut scripts/fetch-assets.mjs',
         honestError && mentionsBuildScript,
         `errMsg: "${errMsg}"`
       );

@@ -25,35 +25,27 @@ Arsitektur runtime Catetin Web terbagi menjadi 4 thread komputasi independen:
 
 ```mermaid
 flowchart TD
-    subgraph Audio_Thread["1. Real-Time Audio Thread (AudioWorklet)"]
-        MIC[Mikrofon 48kHz] --> RESAMPLE[Rust WASM Resampler 48k to 16k]
-        TAB[Tab Audio / DisplayMedia] --> RESAMPLE
-        RESAMPLE --> RINGBUF[SharedArrayBuffer SPSC RingBuffer]
+    subgraph Audio_Thread["1. Audio Thread (AudioWorklet, satu node per stream)"]
+        MIC[Mikrofon / Tab Audio 48kHz] --> DSP[catetin.wasm: resampler 16k, RMS, speech segmenter]
     end
 
-    subgraph Main_Thread["2. Main UI Thread (DOM & Coordinator)"]
-        APP[app.js Lifecycle Coordinator]
-        DOM[Native Web Components: transcript-view / vu-meter]
-        STATE[State Machine: BOOTSTRAPPING to SYSTEM_READY]
-        RINGBUF -.->|VU RMS & VAD Status| DOM
+    subgraph Main_Thread["2. Main UI Thread (koordinator)"]
+        ENGINE[audio-engine.js: kepemilikan turn, callback]
+        DOM[transcript-view / vu-meter]
+        DSP -->|postMessage per blok 4096: rms, speaking, PCM 16k, utterance| ENGINE
+        ENGINE -->|RMS & status VAD| DOM
     end
 
-    subgraph Pass1_Thread["3. Pass 1 Dedicated Worker (Streaming Transducer)"]
-        WORKER1[sherpa-transducer.worker.js]
-        ZIPFORMER[Sherpa-ONNX Zipformer2 ID WASM SIMD]
-        RINGBUF -->|160ms Chunks Float32Array| WORKER1
-        WORKER1 --> ZIPFORMER
-        ZIPFORMER -->|Partial Text TTFT < 360ms| DOM
+    subgraph Pass1_Thread["3. Pass 1 Worker"]
+        WORKER1[sherpa-transducer.worker.js + Zipformer2 ID WASM SIMD]
+        ENGINE -->|chunk PCM 16k selama bicara| WORKER1
+        WORKER1 -->|teks parsial| DOM
     end
 
-    subgraph Pass2_Thread["4. Pass 2 Dedicated Worker (Turn Finalizer)"]
-        WORKER2[asr-worker.js & Pass2Hub]
-        STAGING[VRAM / RAM Contiguous Staging Buffer]
-        ENGINES[5 Pluggable Engines: WebGPU / WASM SIMD / WebNN / Direct ORT / GGML]
-        RINGBUF -.->|Background Staging PCM| STAGING
-        VAD_END[VAD Endpointed / 4.5s Turn Cut] -->|Trigger Transcribe| WORKER2
-        STAGING --> ENGINES
-        ENGINES -->|Final Punctuate & Formatted Utterance| DOM
+    subgraph Pass2_Thread["4. Pass 2 Worker"]
+        WORKER2[asr-worker.js + Pass2Hub, 7 engine]
+        ENGINE -->|utterance saat VAD menutup turn / potong 4.5s| WORKER2
+        WORKER2 -->|teks final berformat| DOM
     end
 ```
 
@@ -69,9 +61,9 @@ Komponen DSP audio mentah dikompilasi dari Rust ke WebAssembly (`catetin.wasm`) 
 * **Performa**: Eksekusi < 0.2 ms per frame 160ms audio pada WebAssembly linear memory.
 
 ### 3.2. Speech Activity Detection (VAD) & Dynamic Turn Cutting
-* AudioEngine mengimplementasikan segmenter status wicara:
-  * **Rule 1 (Trailing Silence)**: Mendeteksi hening 1.2s – 2.4s sebagai penanda akhir kalimat alami (*natural endpointing*).
-  * **Rule 2 (Dynamic Turn Cutting)**: Untuk audio berkelanjutan tanpa jeda (seperti video YouTube atau pidato), sistem memotong segmen secara dinamis pada batas 4.5 detik (konten padat) atau 9.0 detik (percakapan normal) untuk mencegah buffer overflow dan menjaga responsivitas Pass 2.
+* Segmenter (`vad.rs`, dijalankan di AudioWorklet per stream):
+  * **Rule 1 (Trailing Silence)**: turn ditutup setelah 12 frame hening (~360 ms, `max_silence_frames` di `vad.rs`) plus hangover VAD 6 frame (~180 ms).
+  * **Rule 2 (Dynamic Turn Cutting)**: Untuk audio berkelanjutan tanpa jeda, worklet memotong turn pada ≥ 4.5 detik saat RMS < 0.005, dan segmenter memotong paksa pada batas 9.0 detik untuk mencegah buffer overflow dan menjaga responsivitas Pass 2.
 
 ---
 

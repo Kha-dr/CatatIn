@@ -519,11 +519,11 @@ export class CatetinTelemetry extends HTMLElement {
                 <span id="st-sample-rate" class="stack-val">${this.hw.audioCtxSampleRate ? this.hw.audioCtxSampleRate + ' Hz' : '-'}</span>
               </div>
               <div class="stack-row">
-                <span class="stack-label">catetin.wasm DSP:</span>
+                <span class="stack-label">catetin.wasm DSP (AudioWorklet):</span>
                 <span id="st-dsp-info" class="stack-val">Hann Resampler (${this.hw.audioCtxSampleRate ? (this.hw.audioCtxSampleRate / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : 'Native'}->16k), SpeechSegmenter</span>
               </div>
               <div class="stack-row">
-                <span class="stack-label">WASM Heap:</span>
+                <span class="stack-label">WASM Heap (main, filter teks):</span>
                 <span id="st-wasm-mem" class="stack-val">${this.hw.wasmMemoryMB} MB</span>
               </div>
             </div>
