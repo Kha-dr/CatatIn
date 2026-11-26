@@ -18,7 +18,8 @@ Prinsip aktif dan pekerjaan yang belum dikerjakan. Pekerjaan selesai hanya dicat
 ### 1. Asal model `ggml-*-id-q8_0.bin`
 
 - `models/ggml-base-id-q8_0.bin` dan `ggml-small-id-q8_0.bin`: asal & lisensi tidak tercatat. Bukan `ggerganov/whisper.cpp` `ggml-{base,small}-q8_0.bin` (beda isi sejak byte 59, +17 byte). Satu-satunya berkas yang masih butuh `CATETIN_PREBUILT_URL`.
-- Langkah: bandingkan akurasi dengan `ggml-{base,small}-q8_0.bin` stok (MIT) di sampel Indonesia. Bila setara → ganti ke stok. Bila `-id` jelas lebih baik → konversi + kuantisasi checkpoint Indonesia yang terdokumentasi di stage Docker `whisper-builder`, langkah tercatat.
+- Dibandingkan dengan `ggml-{base,small}-q8_0.bin` stok (MIT, `ggerganov/whisper.cpp`) di build baru, bahasa `id`, sampel 3 s / 6,1 s / 9 s: model `-id` benar di ketiganya; base stok runtuh ke "Pancasila" pada 9 s, small stok menghasilkan "Republic Indonesia, Jakarta," (3 s) dan "Panca Sila". Bukti terbatas (satu klip sumber), tetapi `-id` jelas lebih baik → jangan ganti ke stok.
+- Langkah: telusuri checkpoint asal `-id` (fine-tune Whisper Indonesia apa, dan lisensinya), lalu konversi + kuantisasi di stage Docker `whisper-builder` dengan langkah tercatat. Sampai itu, berkas tetap lewat `CATETIN_PREBUILT_URL` dan jangan diunggah ke tempat publik (lisensi belum diketahui).
 
 ### 2. (selesai) whisper.cpp reprodusibel & cepat
 
