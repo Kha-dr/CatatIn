@@ -6,6 +6,13 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### Uji Chrome 158 (chrome-devtools MCP); Uji Readiness Tidak Lagi Menggantung ([SELESAI & TERVERIFIKASI di Chrome])
+- **`index.html` end-to-end:** `getUserMedia` diganti stream dari `sample-indonesia-16k.wav` (initScript), sisanya kode asli. DSP AudioWorklet (48 kHz → 16 kHz, VAD, utterance), Pass 1 sherpa dari `web/vendor/sherpa/`, `catetin.wasm`, dan Pass 2 `wasm-simd` berjalan: "Republik Indonesia Jakarta Surabaya" + "Pancasila.", RTF 1,15x. Jeda dan Stop selesai ~100 ms dan mem-flush utterance ke antrean; tidak ada `onprocessorerror` atau error konsol selain peringatan ORT.
+- **`benchmark.html` per engine** (angka: docs/benchmarks.md §3.1): `wasm-ggml` build baru RTF 0,278x (dari 12,985x), `litert` WebGPU 0,277x, `webnn-gpu` 0,716x, `webnn` NPU gagal.
+- **Keputusan LiteRT (Rencana #2 lama):** readback murni 26,6 MB = 14 – 18 ms per step (~9% dari `readbackMs`); sisanya komputasi GPU. Konversi `.tflite` dengan decoder posisi-terakhir hanya menghemat ≤ ~8% → tidak dikerjakan; LiteRT dibiarkan.
+- **`readiness.worker.js`:** `self.onunhandledrejection` mengirim `ERROR`. WebNN NPU melempar `memory access out of bounds` dari promise yang tak tertangani; error itu tidak sampai ke `try/catch` maupun `worker.onerror`, sehingga uji readiness onboarding bisa menunggu selamanya. Timeout per uji sempat dicoba lalu dibatalkan: memotong unduhan model pertama yang sah (> 180 s).
+- **`sw.js`:** cache `catetin-pwa-v18`.
+
 ### Sumber Model `ggml-*-id` Ditemukan; `CATETIN_PREBUILT_URL` Dihapus ([SELESAI & TERVERIFIKASI])
 - **Asal ditemukan:** `ggml-base-id-q8_0.bin` = `maleo-ai/whisper-base-id`, `ggml-small-id-q8_0.bin` = `maleo-ai/whisper-small-id` (sha256 identik), fine-tune Indonesia dari `openai/whisper-base` / `-small`, lisensi Apache-2.0. Kartu model: 284,8 jam (Common Voice 17 id, FLEURS id_id, YODAS2 id), 80% batch dilatih dengan konteks encoder pendek "seperti whisper.cpp `-ac`" — cocok dengan `audio_ctx` yang kini dipakai engine.
 - **Dibandingkan dengan model stok** `ggerganov/whisper.cpp` `ggml-{base,small}-q8_0.bin` (bahasa `id`, klip 3/6,1/9 s): `-id` benar di semua klip; base stok runtuh ke "Pancasila" pada 9 s, small stok menghasilkan "Republic Indonesia, Jakarta," dan "Panca Sila". `-id` dipertahankan.

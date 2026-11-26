@@ -4,6 +4,13 @@
 
 import { createPass2Engine } from '../engines/hub.js';
 
+// Runtime failures inside engine promises (e.g. WebNN NPU "memory access out of bounds") never
+// reach the try/catch below nor worker.onerror; report them so the readiness test cannot hang.
+self.onunhandledrejection = (e) => {
+  const reason = e.reason;
+  self.postMessage({ type: 'ERROR', error: (reason && reason.message) || String(reason) });
+};
+
 self.onmessage = async (e) => {
   const { type, engineId, modelName } = e.data || {};
   if (type === 'TEST_MODEL') {

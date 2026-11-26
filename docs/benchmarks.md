@@ -32,8 +32,22 @@ Satu-satunya sumber angka benchmark. Semua angka diukur di peramban lokal lewat 
 | 4 | `direct-ort` (`pass2-direct-ort.js`) | Whisper Base INT8 | 8.901 – 12.090 | 1,455x – 1,976x | "Panja Sila" |
 | 5 | `litert` WASM | `whisper_tiny_30s_i8.tflite` | 19.856 – 22.056 | 3,245x – 3,605x | "Republik Indonesia Jakarta Surabaya" |
 | 6 | `webnn-gpu` (`pass2-webnn-gpu.js`) | Whisper Tiny FP32 | 7.835 (init 127.569, terisolasi) | 1,280x | "Republik Indonesia Jakarta Surabaya"; timeout > 180 s di suite gabungan |
-| 7 | `wasm-ggml` (`pass2-wasm-ggml.js`) | `ggml-base-id-q8_0.bin` | 79.455 – 91.568 (init 3.145 – 4.706) | 12,985x – 14,965x | "republik indonesia jakarta surabaya pancasila" — paling akurat; lambat karena build GGML generik |
+| 7 | `wasm-ggml` (`pass2-wasm-ggml.js`) | `ggml-base-id-q8_0.bin` | 79.455 – 91.568 (init 3.145 – 4.706) | 12,985x – 14,965x | "republik indonesia jakarta surabaya pancasila" — paling akurat; build lama (lihat §3.1) |
 | 8 | `webnn` (`pass2-webnn.js`) | NPU DirectML | — | gagal | init timeout > 180 s / `memory access out of bounds` (graf dinamis KV-cache) |
+
+### 3.1. Chrome 158, per engine terisolasi (2026-11-26)
+
+Satu engine per pemanggilan di halaman `benchmark.html` (bukan suite penuh), Intel gen-9, 8 core, sampel yang sama.
+
+| Engine | Model | Init (ms) | Transkripsi (ms) | RTF | Output |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `litert` WebGPU | `whisper_tiny_30s_f32.tflite` | 4.364 | 1.697 | 0,277x | "Republik Indonesia Jakarta Surabaya" |
+| `wasm-ggml` (build baru) | `ggml-base-id-q8_0.bin` | 512 | 1.704 | 0,278x | "republik indonesia jakarta surabaya pancasila" — satu-satunya yang lengkap |
+| `webnn-gpu` | Whisper Tiny FP32 | 62.624 | 4.379 | 0,716x | "Republik Indonesia Jakarta Surabaya"; WebNN hanya mengambil 50/311 dan 139/579 node |
+| `webnn` NPU | Whisper Tiny | — | — | gagal | `memory access out of bounds` (promise tak tertangani, transkripsi tak pernah selesai); di uji readiness sekali lulus, sekali gagal |
+
+* `litert` `decodeProfile`: `encodeMs` 5,3, 9 step, `decodeRunMs` 41,6, `readbackMs` 1.478,1 (227,9 MB), `argmaxMs` 10,4. `run()` kembali sebelum GPU selesai, jadi `readbackMs` memuat komputasi. Readback murni 26,6 MB di browser yang sama: 14 – 18 ms (tanpa komputasi), ≈ 135 ms untuk 9 step → ~9% dari `readbackMs`; sisanya komputasi GPU (encoder + 9× decoder atas 128 posisi).
+* `wasm-ggml` `decodeProfile`: `audioCtx` 384, `encodeMs` 1.464, `decodeMs` 10 — encoder masih dominan.
 
 Angka run sebelumnya (5 engine, termasuk klaim WebNN Base RTF 0,487x) sudah tidak berlaku: run terbaru menunjukkan NPU WebNN gagal.
 
@@ -54,7 +68,7 @@ Angka run sebelumnya (5 engine, termasuk klaim WebNN Base RTF 0,487x) sudah tida
 
 ### 4.4. Whisper Base di CPU WASM
 * `wasm-simd` Base: RTF hingga 7,5x dan output terpotong ("Pancasila"). Bobot 140 MB melebihi cache L3 → decode dibatasi DRAM.
-* `wasm-ggml` Base tetap akurat penuh tetapi RTF ~13x pada build lama. Build baru (Dockerfile `whisper-export`, `audio_ctx` sesuai durasi, `flash_attn` off) di Node: RTF ~0,76 dengan teks identik; angka Chrome menyusul (Rencana #3).
+* `wasm-ggml` Base tetap akurat penuh tetapi RTF ~13x pada build lama. Build baru (Dockerfile `whisper-export`, `audio_ctx` sesuai durasi, `flash_attn` off): Node RTF ~0,76, Chrome 158 RTF 0,278x (§3.1), teks identik.
 
 ---
 
