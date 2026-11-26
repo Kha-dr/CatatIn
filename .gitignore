@@ -6,3 +6,4 @@
 *.log
 *.wasm
 Thumbs.db
+!/web/sample-indonesia-16k.wav

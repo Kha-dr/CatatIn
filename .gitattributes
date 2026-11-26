@@ -2,6 +2,16 @@
 * text eol=lf
 * -crlf
 
+# Binaries: never convert line endings (* text eol=lf would strip CR bytes)
+*.wav binary
+*.wasm binary
+*.png binary
+*.ico binary
+*.bin binary
+*.onnx binary
+*.tflite binary
+*.zip binary
+
 # Source code & configs strictly LF
 *.rs text eol=lf
 *.toml text eol=lf
