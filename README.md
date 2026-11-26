@@ -51,7 +51,7 @@ Catetin mengadopsi arsitektur **Dual-Pass Asynchronous ASR** yang memisahkan beb
 
 ## Engine Pass 2
 
-Semua engine dibuat lewat `createPass2Engine()` di [`web/src/engines/hub.js`](web/src/engines/hub.js); prasyarat yang tidak ada → error eksplisit (tanpa fallback diam-diam). Model per engine: `PASS2_MODELS` di `hub.js`; uji onboarding memilih pasangan engine + model yang real-time (RTF < 1) dengan akurasi tertinggi pada kalimat sampel (WebNN dan LiteRT tidak ikut diuji). Angka & rekomendasi: [docs/benchmarks.md](docs/benchmarks.md).
+Semua engine dibuat lewat `createPass2Engine()` di [`web/src/engines/hub.js`](web/src/engines/hub.js); prasyarat yang tidak ada → error eksplisit (tanpa fallback diam-diam). Model per engine: `PASS2_MODELS` di `hub.js`; uji onboarding memilih pasangan engine + model yang real-time (RTF < 1) dengan akurasi tertinggi pada kalimat sampel (WebNN tidak ikut diuji). Angka & rekomendasi: [docs/benchmarks.md](docs/benchmarks.md).
 
 | ID           | Berkas                | Backend                                                 | Status                   |
 | :----------- | :-------------------- | :------------------------------------------------------ | :----------------------- |

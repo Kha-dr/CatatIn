@@ -20,9 +20,8 @@ export const PASS2_MODELS = {
   'webnn': ['Xenova/whisper-tiny']
 };
 
-// Onboarding candidates. Excluded: the experimental WebNN pair (NPU hangs; README Watch List) and litert,
-// whose runtime calls importScripts(), which module workers (readiness.worker.js, asr-worker.js) do not have.
-const READINESS_ENGINES = ['webgpu', 'wasm-ggml', 'wasm-simd'];
+// Onboarding candidates: every engine except the experimental WebNN pair (NPU hangs; README Watch List).
+const READINESS_ENGINES = ['webgpu', 'litert', 'wasm-ggml', 'wasm-simd'];
 const REALTIME_MAX_RTF = 1.0;   // Pass 2 must keep up with speech
 const NEXT_MODEL_MAX_RTF = 0.5; // a larger model is ~2x slower; only try it when the smaller one has that headroom
 

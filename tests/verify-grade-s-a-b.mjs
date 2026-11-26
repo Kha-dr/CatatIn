@@ -70,12 +70,12 @@ const hubSrc = fs.readFileSync(path.join(projectRoot, 'web/src/engines/hub.js'),
 
 const workerUsesHubFactory = /import \{[^}]*\bcreatePass2Engine\b[^}]*\} from '\.\.\/engines\/hub\.js'/.test(readinessWorkerSrc);
 const readinessCandidates = hubSrc.match(/const READINESS_ENGINES = \[([^\]]*)\]/)?.[1] || '';
-const candidatesOk = ['webgpu', 'wasm-ggml', 'wasm-simd'].every(id => readinessCandidates.includes(`'${id}'`))
-  && !/'webnn|'litert/.test(readinessCandidates) && !hubSrc.includes('direct-ort');
+const candidatesOk = ['webgpu', 'litert', 'wasm-ggml', 'wasm-simd'].every(id => readinessCandidates.includes(`'${id}'`))
+  && !/'webnn/.test(readinessCandidates) && !hubSrc.includes('direct-ort');
 const hubTestsInWorker = hubSrc.includes('await this.runModelTestInWorker(engineId, model,');
 
 if (workerUsesHubFactory && candidatesOk && hubTestsInWorker) {
-  testReport.gate1_static.details.push('PASS: readiness.worker.js memakai createPass2Engine; kandidat onboarding webgpu/wasm-ggml/wasm-simd (tanpa WebNN, LiteRT, direct-ort), diuji di worker.');
+  testReport.gate1_static.details.push('PASS: readiness.worker.js memakai createPass2Engine; kandidat onboarding webgpu/litert/wasm-ggml/wasm-simd (tanpa WebNN, direct-ort), diuji di worker.');
 } else {
   gate1AllValid = false;
   testReport.gate1_static.details.push(`FAIL: kontrak readiness (factory=${workerUsesHubFactory}, kandidat=${candidatesOk}, worker=${hubTestsInWorker}).`);

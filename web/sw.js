@@ -1,5 +1,5 @@
 // sw.js - Service Worker for Catetin PWA Offline Caching
-const CACHE = 'catetin-pwa-v20';
+const CACHE = 'catetin-pwa-v21';
 const ASSETS = [
   './',
   './index.html',

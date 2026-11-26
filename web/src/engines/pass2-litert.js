@@ -9,6 +9,31 @@ const WHISPER_VOCAB_SIZE = 51865;
 const WHISPER_MAX_DECODE_LEN = 128;
 let litertLoadPromise = null;
 
+// LiteRT.js loads its wasm glue with importScripts() whenever that function exists. In a module worker
+// (asr-worker.js, readiness.worker.js) it exists but throws, so replace it with a synchronous fetch + global
+// eval. In a worker the glue also resolves its .wasm against the worker URL, so point Module.locateFile at the
+// wasm directory (createWasmLib passes self.Module to ModuleFactory). Load-time only: inference runs the same
+// runtime, model and accelerator. Re-check both on LiteRT upgrades.
+function enableImportScriptsInModuleWorker(wasmDirUrl) {
+  if (typeof WorkerGlobalScope === 'undefined' || typeof importScripts !== 'function') return;
+  try {
+    importScripts(); // no-op in a classic worker
+    return;
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err; // TypeError = module worker; anything else is a real failure
+  }
+  self.importScripts = (...urls) => {
+    for (const url of urls) {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', String(url), false);
+      xhr.send();
+      if (xhr.status !== 200) throw new Error(`LiteRT.js: gagal memuat ${url} (HTTP ${xhr.status}).`);
+      (0, eval)(`${xhr.responseText}\n//# sourceURL=${url}`);
+    }
+  };
+  self.Module = { locateFile: (file) => new URL(file, wasmDirUrl).href };
+}
+
 function toTensorList(rawOutputs) {
   if (Array.isArray(rawOutputs)) return rawOutputs;
   if (rawOutputs && typeof rawOutputs.delete === 'function') return [rawOutputs];
@@ -49,6 +74,7 @@ export class Pass2LiteRtEngine extends Pass2Engine {
 
     const wasmUrl = new URL('../../vendor/litert/wasm/', import.meta.url).href;
     if (!litertLoadPromise) {
+      enableImportScriptsInModuleWorker(wasmUrl);
       litertLoadPromise = mod.loadLiteRt(wasmUrl).catch((err) => {
         litertLoadPromise = null;
         throw err;

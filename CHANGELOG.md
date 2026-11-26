@@ -6,6 +6,12 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### LiteRT Jalan di Worker Aplikasi ([SELESAI & TERVERIFIKASI di Chrome 158])
+- **Masalah:** runtime LiteRT.js 2.6.0 (`wasm-utils.mjs` `runScript`) memuat glue wasm dengan `importScripts()` bila fungsi itu ada; di module worker (`asr-worker.js`, `readiness.worker.js`) fungsi itu ada tetapi melempar "Module scripts don't support importScripts()". Engine `litert` tidak pernah jalan di aplikasi, hanya di `benchmark.html` (main thread).
+- **Perbaikan** (`pass2-litert.js` `enableImportScriptsInModuleWorker()`, hanya di module worker, sekali saat load): `self.importScripts` diganti fetch sinkron + eval global, dan `self.Module.locateFile` menunjuk `vendor/litert/wasm/` (glue di worker mencari `.wasm` relatif terhadap URL worker → 404). Berkas vendor tidak diubah; cek ulang saat upgrade LiteRT.
+- **Performa transkripsi** (sampel 6,1 s, WebGPU ML Drift, teks sama "Republik Indonesia Jakarta Surabaya"): worker 1.300 / 1.578 / 1.702 ms vs main thread 1.179 / 1.188 / 1.219 ms. Selisih adalah biaya WebGPU di worker (pola sama pada `webgpu`: 2,4 s vs 2,5 – 3,3 s); perbaikan hanya berjalan saat load, jalur inferensi identik.
+- `litert` kembali menjadi kandidat onboarding.
+
 ### Onboarding Memilih Engine + Model; `direct-ort` Dihapus ([SELESAI & TERVERIFIKASI di Chrome 158])
 - **`PASS2_MODELS`** (`hub.js`): satu tabel model per engine — `webgpu` tiny/base/small, `wasm-simd` tiny, `litert` tiny, `wasm-ggml` base/small, WebNN tiny. Dibaca UI pengaturan (opsi model yang tidak dilayani engine dinonaktifkan; terverifikasi di Chrome), `setEngine()` (pasangan tak valid → error eksplisit), dan onboarding.
 - **Onboarding** menguji `webgpu`, `wasm-ggml`, `wasm-simd` dengan semua modelnya (model lebih besar hanya bila yang lebih kecil RTF < 0,5). Rekomendasi: wajib RTF < 1, lalu akurasi tertinggi pada kalimat sampel (`readinessAccuracy()`, LCS kata), lalu tercepat. Baris hasil menampilkan RTF + akurasi. Pemanasan 1 s sebelum pengukuran. WebNN (NPU macet) dan LiteRT (lihat Rencana #3) tidak diuji.

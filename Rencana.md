@@ -23,7 +23,3 @@ Sudah lulus di Chrome 158 (lihat CHANGELOG): DSP AudioWorklet, Pass 1 sherpa, Pa
 - **Langkah 2 — A:** pemenang spike di browser (offline penuh).
 - **Langkah 3 — B:** endpoint OpenAI-compatible opsional (port `assistant.rs` ke `fetch`), mis. Ollama `localhost:11434` (perlu `OLLAMA_ORIGINS` untuk CORS). Endpoint cloud hanya dengan kunci pengguna sendiri dan ditandai jelas tidak offline.
 
-### 3. LiteRT tidak jalan di worker (aplikasi)
-
-- `pass2-litert.js` gagal di module worker: runtime LiteRT.js 2.6.0 memanggil `importScripts()` ("Module scripts don't support importScripts()", Chrome 158, uji onboarding). `asr-worker.js` dan `readiness.worker.js` keduanya module worker, jadi engine `litert` hanya jalan di `benchmark.html` (main thread); di aplikasi gagal dengan error eksplisit. Dikeluarkan dari kandidat onboarding.
-- Opsi: classic worker khusus LiteRT, cari build/opsi LiteRT.js yang mendukung module worker, atau hapus `litert` dari pilihan aplikasi.
