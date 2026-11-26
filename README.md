@@ -96,6 +96,15 @@ docker build --target export --output web/ .
 docker build --target whisper-export --output web/vendor/whisper-cpp .
 ```
 
+### Dari zip rilis
+
+`catetin-web.zip` (GitHub Release) sudah berisi `web/` lengkap dengan runtime vendor dan whisper.cpp, plus `scripts/`. Model tidak ikut (> 1 GB):
+
+```bash
+node scripts/fetch-assets.mjs models
+node scripts/serve.js
+```
+
 ### 4. Verifikasi
 
 ```bash

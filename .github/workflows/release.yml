@@ -35,19 +35,18 @@ jobs:
       - name: Fetch pinned third-party runtimes
         run: node scripts/fetch-assets.mjs vendor
 
+      # Repo layout is kept so serve.js and fetch-assets.mjs resolve web/ and models/ next to scripts/.
+      # Models are not bundled (> 1 GB): run `node scripts/fetch-assets.mjs models`, then `node scripts/serve.js`.
       - name: Package web bundle
         run: |
           mkdir -p dist
-          cd web && zip -9 -r ../dist/catetin-web.zip . -x 'sample-*.wav'
-          cd .. && zip -9 dist/catetin-web.zip LICENSE THIRD_PARTY_LICENSES.txt
+          zip -9 -r dist/catetin-web.zip web scripts/serve.js scripts/fetch-assets.mjs LICENSE THIRD_PARTY_LICENSES.txt README.md
 
       - name: Run Semantic Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx \
-            --package semantic-release \
-            --package @semantic-release/changelog \
-            --package @semantic-release/git \
-            --package @semantic-release/github \
+            --package semantic-release@24.2.3 \
+            --package @semantic-release/github@11.0.1 \
             semantic-release

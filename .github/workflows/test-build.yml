@@ -11,15 +11,30 @@ on:
 
 jobs:
   test-and-build:
-    name: Clippy, Test & Build catetin.wasm
+    name: Clippy, Test & Build catetin.wasm + whisper.cpp
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Clippy + test + build catetin.wasm (Docker)
         run: docker build --target export --output web/ .
 
-      - name: Syntax-check web JavaScript
-        run: find web/src web/sw.js -name '*.js' -not -path '*/sherpa/sherpa-onnx-wasm-main-asr.js' -print0 | xargs -0 -n1 node --check
+      # Same build the release uses; catches whisper.cpp / shim breakage before main.
+      - name: Build whisper.cpp wasm (Docker)
+        run: docker build --target whisper-export --output web/vendor/whisper-cpp .
+
+      - name: Syntax-check JavaScript
+        run: find web/src web/sw.js tests scripts \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n1 node --check
+
+      # Tests that need no downloaded models (the rest need models/, > 1 GB).
+      - name: Node tests (no models)
+        run: |
+          node tests/verify-webnn.mjs
+          node tests/verify-audio-worklet.mjs

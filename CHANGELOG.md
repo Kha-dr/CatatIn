@@ -6,6 +6,12 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### Audit Workflow GitHub ([SELESAI; belum dijalankan di GitHub])
+- **`release.yml`:** zip rilis kini memuat `web/` (termasuk `sample-indonesia-16k.wav`, yang dibutuhkan `sw.js` dan onboarding; sebelumnya dikecualikan) + `scripts/serve.js` + `scripts/fetch-assets.mjs` + README dengan tata letak repo, sehingga bisa dijalankan (`fetch-assets models` lalu `serve.js`). Versi semantic-release dikunci (`semantic-release@24.2.3`, `@semantic-release/github@11.0.1`).
+- **`.releaserc.json`:** plugin `@semantic-release/changelog` dan `@semantic-release/git` dihapus; catatan rilis hanya di GitHub Release, `CHANGELOG.md` tetap ditulis manual.
+- **`test-build.yml`:** build whisper.cpp ikut diuji sebelum `main`; cek sintaks mencakup `tests/` dan `scripts/` (pengecualian sherpa yang tidak berlaku dihapus); `verify-webnn` dan `verify-audio-worklet` dijalankan (tanpa model).
+- Branch rilis: `main`.
+
 ### LiteRT Jalan di Worker Aplikasi ([SELESAI & TERVERIFIKASI di Chrome 158])
 - **Masalah:** runtime LiteRT.js 2.6.0 (`wasm-utils.mjs` `runScript`) memuat glue wasm dengan `importScripts()` bila fungsi itu ada; di module worker (`asr-worker.js`, `readiness.worker.js`) fungsi itu ada tetapi melempar "Module scripts don't support importScripts()". Engine `litert` tidak pernah jalan di aplikasi, hanya di `benchmark.html` (main thread).
 - **Perbaikan** (`pass2-litert.js` `enableImportScriptsInModuleWorker()`, hanya di module worker, sekali saat load): `self.importScripts` diganti fetch sinkron + eval global, dan `self.Module.locateFile` menunjuk `vendor/litert/wasm/` (glue di worker mencari `.wasm` relatif terhadap URL worker → 404). Berkas vendor tidak diubah; cek ulang saat upgrade LiteRT.
