@@ -61,7 +61,7 @@ Angka run sebelumnya (5 engine, termasuk klaim WebNN Base RTF 0,487x) sudah tida
 * Hasil: Mel 7 – 11 ms; total Pass 2 WebGPU Tiny saat itu turun ke ~2,2 detik.
 
 ### 4.2. Dispatch per-token WebGPU
-* Decode autoregresif (B = 1) meluncurkan puluhan kernel per token lewat IPC Chromium ke proses GPU; overhead transit beberapa ms per token. Rencana mitigasi: [Rencana.md §4](../Rencana.md).
+* Decode autoregresif (B = 1) meluncurkan puluhan kernel per token lewat IPC Chromium ke proses GPU; overhead transit beberapa ms per token.
 
 ### 4.3. Bandwidth memori decoder
 * Pada B = 1 setiap token membaca seluruh bobot decoder; decode dibatasi bandwidth. Decoder `q4` memangkas bacaan per token dari ~150 MB ke ~38 MB (split-dtype FP32 encoder / Q4 decoder).
