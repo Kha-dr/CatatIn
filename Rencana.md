@@ -37,3 +37,10 @@ Prinsip aktif dan pekerjaan yang belum dikerjakan. Pekerjaan selesai hanya dicat
 - `transcribe()` kini mengembalikan `decodeProfile` (`encodeMs`, `steps`, `decodeRunMs`, `readbackMs`, `readbackMB`, `argmaxMs`); `benchmark.html` mencetaknya. Di WebGPU `readbackMs` ikut mencakup komputasi GPU yang belum selesai saat `run()` kembali.
 - Langkah berikut: jalankan `benchmark.html` di Chrome. Bila `readbackMs` dominan → konversi `.tflite` sendiri dengan decoder yang hanya mengeluarkan logits posisi terakhir (atau argmax), langkah konversi dicatat (hindari model tanpa asal seperti `ggml-*-id`).
 - Dibuang: decode loop penuh di WASM (sudah = `wasm-ggml`, engine paling lambat) dan speculative decoding (butuh Tiny + Base sekaligus, untung hanya di Base).
+
+### 5. Uji di Chrome (tertunda, prioritas tertinggi)
+
+Sejak cleanup, perubahan berikut baru diverifikasi di Node, belum di browser:
+- `index.html`: rekam mic + tab audio lewat DSP AudioWorklet baru (`audio-capture.worklet.js`), Mulai/Jeda/Stop (flush async), runtime sherpa dari `web/vendor/sherpa/`, `catetin.wasm` dengan ABI `catetin_vad_frame_rms(ptr, len)`, cache `sw.js` `v17`.
+- `benchmark.html`: angka `decodeProfile` LiteRT (`decodeRunMs` / `readbackMs` / `argmaxMs`) untuk keputusan #4. Benchmark penuh memuat banyak model; jalankan saat RAM longgar.
+- Yang dicek: konsol tanpa error, utterance & teks Pass 1/Pass 2 muncul, Stop tidak menggantung, tidak ada `onprocessorerror`.
