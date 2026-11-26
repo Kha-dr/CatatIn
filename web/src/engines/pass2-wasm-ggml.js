@@ -52,7 +52,7 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
         this.available = false;
         this.isReady = false;
         throw new Error(
-          'Engine Pass 2 whisper.cpp GGML WASM belum tersedia: runtime web/vendor/whisper-cpp/whisper.js tidak ada (jalankan node scripts/fetch-assets.mjs vendor dengan CATETIN_PREBUILT_URL).'
+          'Engine Pass 2 whisper.cpp GGML WASM belum tersedia: runtime web/vendor/whisper-cpp/whisper.js tidak ada (jalankan: docker build --target whisper-export --output web/vendor/whisper-cpp .).'
         );
       }
       const mod = await import(pathToFileURL(runtimePath).href);
@@ -75,7 +75,7 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
       this.available = false;
       this.isReady = false;
       throw new Error(
-        `Engine Pass 2 whisper.cpp GGML WASM belum tersedia: ${runtimeUrl} HTTP ${probeResp.status} (jalankan node scripts/fetch-assets.mjs vendor dengan CATETIN_PREBUILT_URL).`
+        `Engine Pass 2 whisper.cpp GGML WASM belum tersedia: ${runtimeUrl} HTTP ${probeResp.status} (jalankan: docker build --target whisper-export --output web/vendor/whisper-cpp .).`
       );
     }
     const mod = await import(runtimeUrl);

@@ -198,10 +198,10 @@ async function runVerification() {
         errMsg = err.message || '';
       }
 
-      const mentionsBuildScript = errMsg.includes('scripts/fetch-assets.mjs');
+      const mentionsBuildScript = errMsg.includes('whisper-export');
       recordCheck(
         results.gate3,
-        'init("Xenova/whisper-base") melempar error jujur yang menyebut scripts/fetch-assets.mjs',
+        'init("Xenova/whisper-base") melempar error jujur yang menyebut target Docker whisper-export',
         honestError && mentionsBuildScript,
         `errMsg: "${errMsg}"`
       );

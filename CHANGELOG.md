@@ -6,6 +6,14 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### Sumber Model `ggml-*-id` Ditemukan; `CATETIN_PREBUILT_URL` Dihapus ([SELESAI & TERVERIFIKASI])
+- **Asal ditemukan:** `ggml-base-id-q8_0.bin` = `maleo-ai/whisper-base-id`, `ggml-small-id-q8_0.bin` = `maleo-ai/whisper-small-id` (sha256 identik), fine-tune Indonesia dari `openai/whisper-base` / `-small`, lisensi Apache-2.0. Kartu model: 284,8 jam (Common Voice 17 id, FLEURS id_id, YODAS2 id), 80% batch dilatih dengan konteks encoder pendek "seperti whisper.cpp `-ac`" — cocok dengan `audio_ctx` yang kini dipakai engine.
+- **Dibandingkan dengan model stok** `ggerganov/whisper.cpp` `ggml-{base,small}-q8_0.bin` (bahasa `id`, klip 3/6,1/9 s): `-id` benar di semua klip; base stok runtuh ke "Pancasila" pada 9 s, small stok menghasilkan "Republic Indonesia, Jakarta," dan "Panca Sila". `-id` dipertahankan.
+- **`fetch-assets.mjs`:** kedua model kini unduhan biasa yang dikunci ke commit `maleo-ai` (`fb3ebb61`, `37a5b9a0`). Jenis sumber `prebuilt`, flag `optional`, dan env `CATETIN_PREBUILT_URL` dihapus — setiap berkas pihak ketiga kini punya sumber publik terkunci.
+- **Pesan error `pass2-wasm-ggml.js`** kini menunjuk `docker build --target whisper-export ...` (sebelumnya `fetch-assets.mjs` + `CATETIN_PREBUILT_URL`).
+- **Docs:** `THIRD_PARTY_LICENSES.txt` mencatat sumber & lisensi; `Rencana.md` item selesai (#1 asal model, #2 whisper.cpp) dihapus, sisa dinomori ulang (WebNN #1, LiteRT #2, uji Chrome #3).
+- **Verifikasi:** `ggml-base-id-q8_0.bin` dihapus lokal lalu diunduh ulang dari `maleo-ai` → byte-identik; `verify-wasm-ggml` lulus.
+
 ### whisper.cpp Dibangun dari Source; `wasm-ggml` ~10–15x Lebih Cepat di Node ([SELESAI & TERVERIFIKASI di Node; uji Chrome belum])
 - **Build reprodusibel:** Dockerfile target `whisper-export` (emsdk `6.0.13`, whisper.cpp `v1.9.5` dikunci tag + commit `d1be6fde`, flag tercatat) menghasilkan `web/vendor/whisper-cpp/whisper.{js,wasm}`. `CATETIN_PREBUILT_URL` kini hanya untuk dua model `ggml-*-id`; `release.yml` membangun whisper.cpp sendiri.
 - **Kernel SIMD WASM ggml:** toolchain Emscripten melaporkan `CMAKE_SYSTEM_PROCESSOR=x86`, sehingga `arch/wasm/quants.c` tidak ikut dikompilasi; dibetulkan lewat `-DEMSCRIPTEN_SYSTEM_PROCESSOR=wasm32` (build gagal bila berkas itu tidak ada). Terukur: tanpa dampak berarti (26,7 s vs 27,0 s) karena bukan bottleneck.

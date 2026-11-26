@@ -6,8 +6,6 @@
 //   'https://...'                    upstream file, used as-is
 //   { url, upstream, edits }         upstream file (sha256 `upstream`), then exact string edits
 //   { archive, member, edits? }      file inside a pinned release archive
-//   { prebuilt }                     files with no public source (the two ggml-*-id models): taken from
-//                                    `${CATETIN_PREBUILT_URL}/<prebuilt>` (https URL or local folder)
 // The final file must always match the listed sha256.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,6 +26,8 @@ const ZE = `${HF}/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resol
 const WB = `${HF}/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc`;
 const SPK = `${HF}/csukuangfj/speaker-embedding-models/resolve/0743f301363dec56491a490f6d6cbc9d67f9a3bf`;
 const WT = `${HF}/litert-community/whisper-tiny/resolve/9d0bc311c487b282cd37dc846a0a75624e0bcd74`;
+const GB = `${HF}/maleo-ai/whisper-base-id/resolve/fb3ebb61d48afc5cd10330eb509adb62a231e65d`;
+const GS = `${HF}/maleo-ai/whisper-small-id/resolve/37a5b9a0fa5739e8e859984dabca44337a45fa55`;
 
 const ARCHIVES = {
   // Prebuilt sherpa-onnx WASM ASR (168 MB; the bundled English .data model is not extracted).
@@ -85,8 +85,8 @@ const GROUPS = {
     ['models/speaker-embedding/campplus.onnx', `${SPK}/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx`, '357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b'],
     ['models/whisper_tiny_30s_f32.tflite', `${WT}/whisper_tiny_30s_f32.tflite`, '0c8f0e2a1855909a0c027b4ac3c586fdd299e2b47bf1a4fdab51191bca1e0e89'],
     ['models/whisper_tiny_30s_i8.tflite', `${WT}/whisper_tiny_30s_i8.tflite`, '6748ac565a228c4a00b18d11ea1e2fd7cead3db6fba94e3f0bf35756b13ba4a9'],
-    ['models/ggml-base-id-q8_0.bin', { prebuilt: 'ggml-base-id-q8_0.bin' }, '2ac0dc902f477389be18d8b6f6fbe97695197c12ab1392b2f4bea23732c2cfe8'],
-    ['models/ggml-small-id-q8_0.bin', { prebuilt: 'ggml-small-id-q8_0.bin' }, '4f976a9aeae18e30d2043887302fe35ba45e8f8cb0a9f9f727d56d32cdef33c9']
+    ['models/ggml-base-id-q8_0.bin', `${GB}/ggml-base-id-q8_0.bin`, '2ac0dc902f477389be18d8b6f6fbe97695197c12ab1392b2f4bea23732c2cfe8'],
+    ['models/ggml-small-id-q8_0.bin', `${GS}/ggml-small-id-q8_0.bin`, '4f976a9aeae18e30d2043887302fe35ba45e8f8cb0a9f9f727d56d32cdef33c9']
   ]
 };
 
@@ -136,15 +136,6 @@ async function archiveDir(key) {
 
 async function produce(rel, source, tmp) {
   if (typeof source === 'string') return download(source, tmp);
-  if (source.prebuilt) {
-    const base = process.env.CATETIN_PREBUILT_URL;
-    if (!base) throw new Error(`${rel}: build sendiri tanpa sumber publik; set CATETIN_PREBUILT_URL.`);
-    if (!/^https?:\/\//.test(base)) {
-      fs.copyFileSync(path.join(base, source.prebuilt), tmp);
-      return sha256File(tmp);
-    }
-    return download(`${base.replace(/\/+$/, '')}/${source.prebuilt}`, tmp);
-  }
   let buf;
   if (source.archive) {
     buf = fs.readFileSync(path.join(await archiveDir(source.archive), source.member));
@@ -160,12 +151,12 @@ async function produce(rel, source, tmp) {
 
 async function fetchOne(rel, source, want) {
   const dest = path.join(root, rel);
-  if (fs.existsSync(dest) && (want === null || (await sha256File(dest)) === want)) return `ok       ${rel}`;
+  if (fs.existsSync(dest) && (await sha256File(dest)) === want) return `ok       ${rel}`;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.part`;
   try {
     const got = await produce(rel, source, tmp);
-    if (want !== null && got !== want) throw new Error(`${rel}: sha256 ${got} != ${want}`);
+    if (got !== want) throw new Error(`${rel}: sha256 ${got} != ${want}`);
     fs.renameSync(tmp, dest);
   } finally {
     fs.rmSync(tmp, { force: true });

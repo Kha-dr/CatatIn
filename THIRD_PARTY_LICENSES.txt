@@ -22,7 +22,7 @@ pinned revisions; each stays under its own license:
 | sherpa-onnx-whisper-base (OpenAI Whisper weights) | MIT (OpenAI Whisper) | https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base |
 | whisper_tiny_30s_{f32,i8}.tflite | Apache-2.0 | https://huggingface.co/litert-community/whisper-tiny |
 | CAM++ speaker embedding (3dspeaker_speech_campplus_sv_en_voxceleb_16k) | Apache-2.0 (3D-Speaker) | https://huggingface.co/csukuangfj/speaker-embedding-models |
-| ggml-base-id-q8_0.bin, ggml-small-id-q8_0.bin | UNKNOWN: source not recorded | — |
+| ggml-base-id-q8_0.bin, ggml-small-id-q8_0.bin (Indonesian fine-tunes of openai/whisper-base / -small) | Apache-2.0 | https://huggingface.co/maleo-ai/whisper-base-id, https://huggingface.co/maleo-ai/whisper-small-id |
 
 
 

@@ -76,7 +76,7 @@ WebNN butuh flag `chrome://flags/#web-machine-learning-neural-network` (atau `ed
 node scripts/fetch-assets.mjs            # atau: vendor | models
 ```
 
-Tidak ada berkas pihak ketiga di git. `ggml-*-id-q8_0.bin` (tanpa sumber publik) diambil dari `CATETIN_PREBUILT_URL` (URL https atau folder lokal) bila belum ada. `whisper.js`/`whisper.wasm` dibangun dari source (langkah 3). Model disajikan `serve.js` pada `/models/…`.
+Tidak ada berkas pihak ketiga di git; semuanya punya sumber publik terkunci. `whisper.js`/`whisper.wasm` dibangun dari source (langkah 3). Model disajikan `serve.js` pada `/models/…`.
 
 ### 2. Jalankan server lokal
 
