@@ -6,6 +6,18 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
+### Dihapus & Direstrukturisasi (Fokus Web PWA, CLI Dihapus) ([SELESAI & TERVERIFIKASI])
+- **CLI dihapus:** `crates/catetin-cli`, `crates/catetin-core` (termasuk `native/` sherpa-onnx + onnxruntime `.dll`/`.so`, 53 MB), dan `locales/`. Lihat ADR #6 di `DECISIONS.md`.
+- **`crates/catetin-wasm` mandiri:** `resampler.rs`, `vad.rs`, `text.rs` dipindah dari core (`git mv`); dependensi tinggal `log`. `NoiseSuppression` lokal di `vad.rs`; method `sample_rate()` mati dihapus. Workspace satu member; `Cargo.lock` tinggal 2 paket. `catetin.wasm` 110.396 byte, output identik dengan biner sebelum audit (`tests/verify-cleanup-wasm.mjs`).
+- **Build & CI:** `Dockerfile` hanya `clippy -D warnings` + `cargo test` + build `wasm32` (`docker build --target export --output web/ .`). `test-build.yml` jalan di Ubuntu (Docker + `node --check`). `release.yml` membangun `dist/catetin-web.zip` (Docker wasm + `scripts/fetch-vendor.mjs`); `.releaserc.json` hanya mengunggah zip web.
+- **`scripts/fetch-vendor.mjs` (baru):** Mengunduh ORT 3.3.3 + 4 berkas LiteRT 2.6.0 dari jsDelivr dengan verifikasi sha256 (hash cocok dengan salinan lokal). sherpa-onnx & whisper.cpp `.wasm` lewat `SHERPA_WASM_URL` / `WHISPER_WASM_URL`; gagal keras jika tidak ada.
+- **Dihapus:** `scripts/build-whisper-wasm.ps1` (bergantung pada sumber `whisper-rs-sys` di `target/` milik CLI lama), 8 probe sekali pakai di `scratch/`, `dist/` (biner CLI, DLL, salinan `dist/web` usang, 3,5 GB model khusus CLI), `target/`.
+- **Rename:** `scratch/` → `tests/` (skrip verify/bench); `docs/ASR_PIPELINE_LOWLEVEL_BOTTLENECK_ANALYSIS.md` → `docs/pipeline-bottlenecks.md`, `BENCHMARK_AND_MODEL_EVALUATION.md` → `benchmarks.md`, `CATETIN_WEB_SYSTEM_ARCHITECTURE.md` → `architecture.md`.
+- **Model:** model yang dipakai web dipindah ke `models/` (gitignored); semua path `dist/models` di `web/src`, `scripts`, `tests` diganti, dan daftar kandidat path multi-direktori di `pass2-direct-ort.js` / `speaker-diarizer.js` menjadi satu path.
+- **`scripts/serve.js`:** menyajikan `web/` dan `/models/*` dari `models/`; fallback `dist/` dihapus; perbaikan path traversal (`/..%2f..%2f…` sebelumnya bisa membaca berkas di luar folder; kini 404).
+- **Dokumentasi:** 4 dokumen CLI/desktop dihapus (`WINDOWS_BUILD_BLUEPRINT`, `CROSS_PLATFORM_CORE_BLUEPRINT`, `DEVELOPMENT_PHASES`, `FORESIGHT_FEATURE_ANALYSIS`). `Refactoring.md` digabung ke `Rencana.md` (hanya prinsip + backlog). `DECISIONS.md` dipangkas ke ADR web (209 → 95 baris). README: panduan jalan, struktur, dan indeks dokumen ditulis ulang; tautan absolut `file:///C:/Users/...` diganti relatif.
+- **Verifikasi:** Docker build lulus (clippy bersih, 4 tes Rust); `tests/bench-unit1/2/3`, `verify-speaker-diarization`, `verify-grade-s-a-b`, `verify-wasm-ggml`, `verify-direct-ort` lulus dari `models/`; `serve.js` diuji 200/206 untuk model dan 404 untuk traversal; tidak ada tautan relatif rusak di berkas `.md`.
+
 ### Dibersihkan (Audit Ponytail/Chisle `web/` + `crates/`) ([SELESAI & TERVERIFIKASI])
 - **Dihapus (berkas mati):** `web/src/opfs-storage.js` (tidak di-import di mana pun, berisi fallback diam-diam OPFS→IndexedDB) dan `web/hunting-bench.html` (halaman diagnostik sekali pakai; tumpang-tindih dengan `benchmark.html`).
 - **Zero Silent Fallback:** `hub.js` `runModelTestInWorker` tidak lagi menjalankan probe di main thread saat `new Worker` gagal, tetapi mengembalikan `supported:false` + alasan. `SherpaWhisperEngine::new` (`transducer.rs`) kini mencatat `log::warn!` saat provider DirectML/CUDA gagal sebelum turun ke CPU. `pass2-interface.js` tidak lagi menelan error `dispose()` (`console.warn`).
@@ -152,7 +164,7 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 #### Fase 0 — Sinkronisasi Klaim Dokumentasi & Audit Kejujuran Arsitektur ([SELESAI & TERVERIFIKASI])
 - **Sinkronisasi Dokumen Teknis vs Kode Produksi Aktual:**
-  - Audit komprehensif dan penyelarasan klaim pada `docs/ASR_PIPELINE_LOWLEVEL_BOTTLENECK_ANALYSIS.md` dan `README.md` dengan implementasi riil pada repositori `CatatIn`.
+  - Audit komprehensif dan penyelarasan klaim pada `docs/pipeline-bottlenecks.md` dan `README.md` dengan implementasi riil pada repositori `CatatIn`.
   - **Pembedaan Tegas Optimasi Aktif vs On Hold:**
     * **Aktif di Produksi:**
       - **Area 2 (Custom WGSL Mel Spectrogram):** Compute shader WebGPU mandiri mengekstraksi spektrogram Mel (`[1, 80, 3000]`) dengan latensi < 25 ms (rata-rata terukur 7–11 ms) langsung di VRAM tanpa bottleneck CPU.

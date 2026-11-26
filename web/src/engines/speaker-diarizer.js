@@ -3,7 +3,7 @@
 // Supports multi-channel clustering with Online EMA Centroid adaptation and Zero-Mock philosophy.
 
 const SPEAKER_CACHE_NAME = 'catetin-speaker-models-v1';
-const MISSING_MODEL_MSG = 'Model Speaker Embedding (dist/models/speaker-embedding/campplus.onnx) belum tersedia. Jalankan: node scripts/download-speaker-model.mjs';
+const MISSING_MODEL_MSG = 'Model Speaker Embedding (models/speaker-embedding/campplus.onnx) belum tersedia. Jalankan: node scripts/download-speaker-model.mjs';
 
 // Kaldi Mel-Scale constants
 const FFT_SIZE = 512;
@@ -263,15 +263,7 @@ async function loadSpeakerModelBytes(subPath) {
     const projectRoot = path.resolve(thisDir, '../../..');
 
     const cleanPath = subPath.replace(/^\/+/, '');
-    const candidates = [];
-    if (cleanPath.includes('campplus.onnx')) {
-      candidates.push(path.resolve(projectRoot, 'dist/models/speaker-embedding/campplus.onnx'));
-      candidates.push(path.resolve(projectRoot, 'dist', cleanPath));
-      candidates.push(path.resolve(projectRoot, 'web', cleanPath));
-    } else {
-      candidates.push(path.resolve(projectRoot, cleanPath));
-      candidates.push(path.resolve(projectRoot, 'dist', cleanPath));
-    }
+    const candidates = [path.resolve(projectRoot, cleanPath)];
 
     for (const c of candidates) {
       if (fs.existsSync(c)) {

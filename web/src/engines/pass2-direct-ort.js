@@ -88,11 +88,7 @@ async function loadAssetBytes(subPath) {
     const projectRoot = path.resolve(thisDir, '../../..');
 
     const cleanPath = subPath.replace(/^\/+/, '');
-    const candidates = [
-      path.resolve(projectRoot, 'dist', cleanPath),
-      path.resolve(projectRoot, cleanPath),
-      path.resolve(projectRoot, 'web', cleanPath)
-    ];
+    const candidates = [path.resolve(projectRoot, cleanPath)];
 
     for (const c of candidates) {
       if (fs.existsSync(c)) {

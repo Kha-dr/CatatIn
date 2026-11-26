@@ -1,6 +1,18 @@
-use catetin_core::audio::AudioResampler;
-use catetin_core::diarization::vad::SpeechSegmenter;
-use catetin_core::asr::{is_hallucination, format_utterance};
+//! C-ABI exports for web/src/audio-engine.js.
+//!
+//! # Safety
+//! Every `unsafe extern "C"` export expects pointers previously returned by this module
+//! (`catetin_*_new`, `catetin_alloc_*`) and lengths that do not exceed the allocation.
+//! JS is the only caller; null pointers are checked, dangling ones are not.
+#![allow(clippy::missing_safety_doc)]
+
+mod resampler;
+mod text;
+mod vad;
+
+use resampler::AudioResampler;
+use text::{format_utterance, is_hallucination};
+use vad::SpeechSegmenter;
 
 // ============================================================================
 // 1. Audio Resampler (Pure C-ABI, Zero External Imports)

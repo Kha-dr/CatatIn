@@ -1,12 +1,12 @@
 // scripts/download-speaker-model.mjs
-// Downloads WeSpeaker / 3D-Speaker CAM++ ONNX model (Apache-2.0) to dist/models/speaker-embedding/campplus.onnx
+// Downloads WeSpeaker / 3D-Speaker CAM++ ONNX model (Apache-2.0) to models/speaker-embedding/campplus.onnx
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const TARGET_DIR = path.resolve(__dirname, '../dist/models/speaker-embedding');
+const TARGET_DIR = path.resolve(__dirname, '../models/speaker-embedding');
 const TARGET_FILE = path.join(TARGET_DIR, 'campplus.onnx');
 
 const MODEL_URL = 'https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx';

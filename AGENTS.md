@@ -28,8 +28,8 @@ Untuk menjaga context window main agent tetap ringan dan mencegah *context poiso
 ## 3. Tata Kelola Dokumentasi Proyek
 1. **`CHANGELOG.md` Sebagai Satu-Satunya Arsip Selesai**:
    - Semua fitur, bugfix, dan fase refactoring yang **SUDAH SELESAI & TERVERIFIKASI** wajib dicatat di [`CHANGELOG.md`](./CHANGELOG.md).
-2. **`Refactoring.md` & `Rencana.md` Tetap Ramping**:
-   - Hapus rincian item yang sudah selesai dari [`Refactoring.md`](./Refactoring.md) dan [`Rencana.md`](./Rencana.md) segera setelah terverifikasi dan dipindahkan ke `CHANGELOG.md`. Kedua dokumen tersebut hanya boleh menyimpan prinsip arsitektur aktif dan backlog yang belum dikerjakan.
+2. **`Rencana.md` Tetap Ramping**:
+   - Hapus rincian item yang sudah selesai dari [`Rencana.md`](./Rencana.md) segera setelah terverifikasi dan dipindahkan ke `CHANGELOG.md`. Dokumen tersebut hanya boleh menyimpan prinsip arsitektur aktif dan backlog yang belum dikerjakan.
 
 ## 4. Gaya Komunikasi (Lugas, Teknis, Anti-AI-Slop)
 1. **Tanpa Jargon Berlebihan / AI Slop**:

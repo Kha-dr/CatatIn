@@ -3,9 +3,8 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = 8085;
-const WEB_DIR = fs.existsSync(path.resolve(__dirname, '../web/index.html'))
-  ? path.resolve(__dirname, '../web')
-  : path.resolve(__dirname, '../dist/web');
+const WEB_DIR = path.resolve(__dirname, '../web');
+const MODELS_DIR = path.resolve(__dirname, '../models');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -39,25 +38,12 @@ const server = http.createServer((req, res) => {
   let reqPath = decodeURIComponent(req.url.split('?')[0]);
   if (reqPath === '/') reqPath = '/index.html';
   
-  let filePath;
-  if (reqPath.startsWith('/models/')) {
-    const webModelPath = path.join(WEB_DIR, reqPath);
-    if (fs.existsSync(webModelPath) && !fs.statSync(webModelPath).isDirectory()) {
-      filePath = webModelPath;
-    } else {
-      filePath = path.join(__dirname, '../dist', reqPath);
-    }
-  } else {
-    filePath = path.join(WEB_DIR, reqPath);
-    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-      const distFallback = path.join(__dirname, '../dist/web', reqPath);
-      if (fs.existsSync(distFallback) && !fs.statSync(distFallback).isDirectory()) {
-        filePath = distFallback;
-      }
-    }
-  }
+  const baseDir = reqPath.startsWith('/models/') ? MODELS_DIR : WEB_DIR;
+  const relPath = reqPath.startsWith('/models/') ? reqPath.slice('/models/'.length) : reqPath;
+  const filePath = path.resolve(baseDir, '.' + path.sep + relPath);
+  const insideBase = filePath.startsWith(baseDir + path.sep);
 
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  if (!insideBase || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     res.writeHead(404, {
       'Content-Type': 'text/plain',
       'Access-Control-Allow-Origin': '*'

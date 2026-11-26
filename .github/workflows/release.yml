@@ -11,36 +11,8 @@ permissions:
   pull-requests: write
 
 jobs:
-  build-binaries:
-    name: Build Multiplatform Binaries via Docker
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Build all targets (Windows, Linux, WASM) via Docker
-        run: docker build --target export --output dist/ .
-
-      - name: Package Release Archives
-        run: |
-          cd dist
-          zip -9 catetin-windows-x64.zip catetin.exe sherpa-onnx-c-api.dll onnxruntime.dll
-          tar -czf catetin-linux-x64.tar.gz catetin
-          zip -9 catetin-wasm.zip catetin.wasm
-
-      - name: Upload Build Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-dist
-          path: |
-            dist/catetin-windows-x64.zip
-            dist/catetin-linux-x64.tar.gz
-            dist/catetin-wasm.zip
-
   release:
-    name: Semantic Release
-    needs: build-binaries
+    name: Build web bundle & Semantic Release
     runs-on: ubuntu-latest
 
     steps:
@@ -54,11 +26,20 @@ jobs:
         with:
           node-version: 22
 
-      - name: Download Windows Binary Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: release-dist
-          path: dist
+      - name: Build catetin.wasm (Docker)
+        run: docker build --target export --output web/ .
+
+      # SHERPA_WASM_URL / WHISPER_WASM_URL: repo variables pointing at the sha256-pinned binaries.
+      - name: Fetch pinned runtime wasm
+        env:
+          SHERPA_WASM_URL: ${{ vars.SHERPA_WASM_URL }}
+          WHISPER_WASM_URL: ${{ vars.WHISPER_WASM_URL }}
+        run: node scripts/fetch-vendor.mjs
+
+      - name: Package web bundle
+        run: |
+          mkdir -p dist
+          cd web && zip -9 -r ../dist/catetin-web.zip . -x 'sample-*.wav'
 
       - name: Run Semantic Release
         env:

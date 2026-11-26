@@ -1,6 +1,6 @@
 # Catetin 🎙️
 
-> **Aplikasi Notulensi & Transkripsi Rapat Offline, Driverless, dan Dual-Pass ASR untuk Web (PWA), Desktop, dan Mobile.**  
+> **Aplikasi Notulensi & Transkripsi Rapat Offline, Driverless, dan Dual-Pass ASR untuk Web (PWA).**  
 > 100% Berjalan Lokal di Peramban Pengguna • Nol API Cloud • Nol Biaya Layanan Eksternal.
 
 ---
@@ -158,7 +158,7 @@ Jika flag tidak aktif, runtime Catetin akan memberikan notifikasi peringatan pad
 
 ## Tabel Evaluasi & Ranking Empiris Terpisah
 
-Pengujian empiris dilakukan pada berkas audio nyata [`dist/sample-indonesia-16k.wav`](file:///C:/Users/abdka/Development/foresight-analysis/dist/sample-indonesia-16k.wav) (6.12 detik, 97.903 sampel, 16kHz mono) secara terpisah:
+Pengujian empiris dilakukan pada berkas audio nyata [`web/sample-indonesia-16k.wav`](web/sample-indonesia-16k.wav) (6.12 detik, 97.903 sampel, 16kHz mono) secara terpisah:
 
 ### 1. Evaluasi Pass 1 (Streaming Live ASR)
 | Tahap (Pass) | Opsi Engine | Model | Backend Hardware | Dtype | Latensi Chunk | TTFT | RTF | Hasil Transkrip | Catatan Kritis |
@@ -187,7 +187,7 @@ Pengujian empiris dilakukan pada berkas audio nyata [`dist/sample-indonesia-16k.
 
 Sebelumnya, ekstraksi Mel-Spectrogram di JavaScript CPU menghabiskan **~1.121 ms (21% dari total waktu inferensi)** melalui perkalian matriks filterbank 80-channel sekuensial.
 
-Dengan implementasi [`web/src/engines/mel-spectrogram.js`](file:///C:/Users/abdka/Development/foresight-analysis/web/src/engines/mel-spectrogram.js):
+Dengan implementasi [`web/src/engines/mel-spectrogram.js`](web/src/engines/mel-spectrogram.js):
 1. **Transfer Efisien**: Mengirim PCM 16kHz mentah langsung ke VRAM buffer (195 KB untuk audio 6 detik, efisiensi transfer bus 75%).
 2. **Komputasi Paralel WGSL**: Eksekusi STFT Hann-window dan filterbank Mel 80-channel di workgroup shared memory GPU (`var<workgroup>`).
 3. **Active-Frame Pruning**: Hanya menghitung 612 frame aktif riil dan menginstapad hingga 3.000 frame langsung di VRAM.
@@ -205,26 +205,35 @@ Dengan implementasi [`web/src/engines/mel-spectrogram.js`](file:///C:/Users/abdk
 
 ## Panduan Menjalankan Proyek
 
-### 1. Menjalankan Server Web PWA Lokal
-Tidak memerlukan runtime berat. Cukup gunakan Node.js bawaan:
-
+### 1. Siapkan runtime & model (sekali)
 ```bash
-# Menjalankan HTTP daemon lokal dengan COOP/COEP headers aktif (dibutuhkan untuk SharedArrayBuffer & WebGPU)
+# Unduh runtime .wasm vendor (ORT, LiteRT) dan verifikasi sha256 semua runtime.
+# sherpa-onnx & whisper.cpp .wasm tidak punya build publik: set SHERPA_WASM_URL / WHISPER_WASM_URL bila belum ada lokal.
+node scripts/fetch-vendor.mjs
+
+# Unduh model speaker embedding CAM++ ke models/speaker-embedding/
+node scripts/download-speaker-model.mjs
+```
+Model lain (Zipformer2 ID, Whisper ONNX/GGML/TFLite) diletakkan manual di `models/` (gitignored) dan disajikan pada URL `/models/…`.
+
+### 2. Jalankan server lokal
+```bash
+# COOP/COEP aktif (dibutuhkan SharedArrayBuffer & WebGPU)
 node scripts/serve.js
 ```
-Akses di peramban: `http://127.0.0.1:8085`
+Buka `http://localhost:8085`. Benchmark: `http://localhost:8085/benchmark.html`.
 
-### 2. Menguji Benchmark Empiris Utuh
-Buka halaman benchmark di peramban yang sama untuk menguji 11 kombinasi engine dan model secara langsung:
-```
-http://127.0.0.1:8085/benchmark.html
-```
-Klik tombol **"Jalankan Seluruh Benchmark"** untuk mengukur latensi dan akurasi pada audio uji `sample-indonesia-16k.wav`.
-
-### 3. Kompilasi Modul Rust WebAssembly (`catetin-wasm`)
+### 3. Build `catetin.wasm` (Docker, tanpa toolchain lokal)
 ```bash
-cd crates/catetin-wasm
-wasm-pack build --target web --release
+# clippy -D warnings + cargo test + build wasm32, hasil ditulis ke web/catetin.wasm
+docker build --target export --output web/ .
+```
+
+### 4. Verifikasi
+```bash
+node tests/verify-speaker-diarization.mjs
+node tests/verify-grade-s-a-b.mjs
+node tests/bench-unit1-pass1-and-hub.mjs
 ```
 
 ---
@@ -232,52 +241,26 @@ wasm-pack build --target web --release
 ## Struktur Proyek
 
 ```
-catetin/
-├── crates/
-│   ├── catetin-core/            # Engine headless Rust (WASAPI, AEC NLMS, VAD)
-│   ├── catetin-cli/             # Antarmuka TUI terminal (ratatui)
-│   └── catetin-wasm/            # Binding WebAssembly C-ABI untuk Pass 1 Zipformer2
-│
-├── web/                         # Frontend Web PWA Driverless
-│   ├── index.html               # UI utama dengan bootstrap ready badge
-│   ├── benchmark.html           # Suite pengujian empiris Pass 1 & Pass 2
-│   ├── style.css                # Desain responsif modern
-│   ├── src/
-│   │   ├── app.js               # State machine bootstrap & integrasi UI
-│   │   ├── audio-engine.js      # Staging buffer & pipeline audio 16kHz
-│   │   ├── engines/
-│   │   │   ├── hub.js           # Koordinator modular Pass 2 Hub
-│   │   │   ├── pass2-interface.js # Kontrak seragam init, warmup, transcribe, dispose
-│   │   │   ├── pass2-webgpu.js   # Option A: WebGPU Whisper Engine
-│   │   │   ├── pass2-wasm-simd.js # Option B: WASM SIMD Whisper Engine
-│   │   │   ├── pass2-webnn.js    # Option C: WebNN DirectML Engine [Eksperimental]
-│   │   │   ├── pass2-direct-ort.js # Option D: Direct ONNX Runtime Web Engine
-│   │   │   ├── pass2-wasm-ggml.js # Option E: whisper.cpp GGML WASM Engine
-│   │   │   └── mel-spectrogram.js # WGSL GPU Compute Shader Mel Extractor
-│   │   └── components/
-│   │       ├── transcript-view.js # Virtual list tampilan transkripsi dual-pass
-│   │       └── catetin-telemetry.js # Monitor real-time RTF, latensi, dan VRAM
-│
-├── docs/                        # Dokumentasi arsitektur dan spesifikasi teknis
-│   ├── BENCHMARK_AND_MODEL_EVALUATION.md # Laporan komprehensif benchmark empiris
-│   ├── CATETIN_WEB_SYSTEM_ARCHITECTURE.md # Arsitektur sistem web PWA menyeluruh
-│   └── ASR_PIPELINE_LOWLEVEL_BOTTLENECK_ANALYSIS.md # Analisis bottleneck low-level & 8 pilar
-│
-├── dist/                        # Berkas build produksi & audio uji
-│   └── sample-indonesia-16k.wav # Audio uji validasi fonemik 6.12 detik
-│
-├── scripts/
-│   └── serve.js                 # Server lokal dengan dukungan COOP & COEP
-├── DECISIONS.md                 # Rekaman keputusan arsitektur (ADR #1 s/d #15)
-├── CHANGELOG.md                 # Riwayat perubahan proyek
-└── README.md                    # Dokumentasi utama proyek ini
+catatin/
+├── crates/catetin-wasm/   # Rust → catetin.wasm: resampler, speech segmenter, filter transkrip
+├── web/                   # PWA (index.html, benchmark.html, sw.js, src/, vendor/)
+│   └── src/engines/       # Pass2Hub + 7 engine Pass 2, mel-spectrogram, speaker-diarizer
+├── models/                # Model lokal (gitignored), disajikan di /models/
+├── scripts/               # serve.js, fetch-vendor.mjs, download-speaker-model.mjs
+├── tests/                 # Skrip verifikasi whitebox & benchmark Node
+├── docs/                  # architecture.md, benchmarks.md, pipeline-bottlenecks.md
+├── Dockerfile             # Build catetin.wasm
+├── DECISIONS.md           # ADR
+├── Rencana.md             # Backlog & riset aktif
+└── CHANGELOG.md
 ```
 
 ---
 
 ## Indeks Dokumentasi Teknis
 
-* **[BENCHMARK_AND_MODEL_EVALUATION.md](file:///C:/Users/abdka/Development/foresight-analysis/docs/BENCHMARK_AND_MODEL_EVALUATION.md)**: Analisis mendalam hasil benchmark empiris seluruh engine dan model, rincian profiling bottleneck, dan panduan mitigasi.
-* **[CATETIN_WEB_SYSTEM_ARCHITECTURE.md](file:///C:/Users/abdka/Development/foresight-analysis/docs/CATETIN_WEB_SYSTEM_ARCHITECTURE.md)**: Spesifikasi arsitektur Web PWA Catetin, implementasi state machine eager pre-warming, dan integrasi compute shader.
-* **[ASR_PIPELINE_LOWLEVEL_BOTTLENECK_ANALYSIS.md](file:///C:/Users/abdka/Development/foresight-analysis/docs/ASR_PIPELINE_LOWLEVEL_BOTTLENECK_ANALYSIS.md)**: Bedah mendalam arsitektur low-level, 8 pilar preferensi sistem, dan panduan verifikasi whitebox tanpa mock data.
-* **[DECISIONS.md](file:///C:/Users/abdka/Development/foresight-analysis/DECISIONS.md)**: Catatan keputusan arsitektur (Architecture Decision Records) dari ADR #1 hingga ADR #15.
+* [docs/architecture.md](docs/architecture.md): arsitektur Web PWA, state machine pre-warming, compute shader.
+* [docs/benchmarks.md](docs/benchmarks.md): hasil benchmark engine & model.
+* [docs/pipeline-bottlenecks.md](docs/pipeline-bottlenecks.md): analisis bottleneck low-level.
+* [DECISIONS.md](DECISIONS.md): Architecture Decision Records.
+* [Rencana.md](Rencana.md): backlog & eksperimen yang belum dikerjakan.

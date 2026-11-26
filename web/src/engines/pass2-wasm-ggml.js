@@ -82,7 +82,7 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
       const path = await import('node:path');
       const { fileURLToPath } = await import('node:url');
       const currentDir = path.dirname(fileURLToPath(import.meta.url));
-      const diskPath = path.resolve(currentDir, '../../../dist', resolvedModelPath.replace(/^\//, ''));
+      const diskPath = path.resolve(currentDir, '../../..', resolvedModelPath.replace(/^\//, ''));
       if (!fs.existsSync(diskPath)) {
         throw new Error(`Berkas model GGML lokal tidak ditemukan di: ${diskPath}`);
       }
@@ -131,7 +131,7 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
       const path = await import('node:path');
       const { fileURLToPath } = await import('node:url');
       const currentDir = path.dirname(fileURLToPath(import.meta.url));
-      const diskPath = path.resolve(currentDir, '../../../dist', resolvedModelPath.replace(/^\//, ''));
+      const diskPath = path.resolve(currentDir, '../../..', resolvedModelPath.replace(/^\//, ''));
       if (!fs.existsSync(diskPath)) {
         throw new Error(`Berkas model GGML lokal tidak ditemukan di: ${diskPath}`);
       }
