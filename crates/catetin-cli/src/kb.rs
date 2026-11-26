@@ -430,7 +430,7 @@ pub fn read_confirm(prompt: &str, default_yes: bool) -> bool {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(not(windows))]
 pub fn read_line(prompt: &str) -> String {
     print!("{}", prompt);
     let _ = io::stdout().flush();

@@ -794,7 +794,7 @@ mod sherpa_backend {
                         let text_ptr = (*result_ptr).text;
                         let text = if !text_ptr.is_null() {
                             let raw = CStr::from_ptr(text_ptr).to_string_lossy();
-                            let clean = raw.replace(' ', " ").replace('▁', " ");
+                            let clean = raw.replace('▁', " ");
                             ipa_phonemes_to_indonesian(&clean)
                         } else {
                             String::new()
@@ -886,18 +886,20 @@ mod sherpa_backend {
             let mut active_provider = "cpu".to_string();
             let mut recognizer: *const std::ffi::c_void = std::ptr::null();
 
-            let directml_c = CString::new("directml")?;
             let cuda_c = CString::new("cuda")?;
             let cpu_c = CString::new("cpu")?;
 
             // 1. Try DirectML on Windows (DirectX 12 GPU acceleration for Intel, AMD, NVIDIA)
             #[cfg(target_os = "windows")]
             {
+                let directml_c = CString::new("directml")?;
                 config.model_config.provider = directml_c.as_ptr();
                 let rec = unsafe { (api.create_offline_recognizer)(&config) };
                 if !rec.is_null() {
                     recognizer = rec;
                     active_provider = "directml (GPU)".to_string();
+                } else {
+                    log::warn!("[Whisper ONNX] DirectML provider gagal dibuat, mencoba CUDA.");
                 }
             }
 
@@ -908,6 +910,8 @@ mod sherpa_backend {
                 if !rec.is_null() {
                     recognizer = rec;
                     active_provider = "cuda (GPU)".to_string();
+                } else {
+                    log::warn!("[Whisper ONNX] CUDA provider gagal dibuat, memakai CPU.");
                 }
             }
 
@@ -1090,19 +1094,17 @@ mod sherpa_backend {
 
             let need_sherpa = !sherpa_path.exists()
                 || std::fs::metadata(&sherpa_path).map(|m| m.len()).unwrap_or(0) != EMBEDDED_SHERPA_SO.len() as u64;
-            if need_sherpa {
-                if std::fs::write(&sherpa_path, EMBEDDED_SHERPA_SO).is_err() {
+            if need_sherpa
+                && std::fs::write(&sherpa_path, EMBEDDED_SHERPA_SO).is_err() {
                     return None;
                 }
-            }
 
             let need_onnx = !onnx_path.exists()
                 || std::fs::metadata(&onnx_path).map(|m| m.len()).unwrap_or(0) != EMBEDDED_ONNXRUNTIME_SO.len() as u64;
-            if need_onnx {
-                if std::fs::write(&onnx_path, EMBEDDED_ONNXRUNTIME_SO).is_err() {
+            if need_onnx
+                && std::fs::write(&onnx_path, EMBEDDED_ONNXRUNTIME_SO).is_err() {
                     return None;
                 }
-            }
 
             if sherpa_path.exists() && onnx_path.exists() {
                 Some(sherpa_path)
@@ -1156,12 +1158,6 @@ mod sherpa_backend {
     /// Dynamically locate streaming transducer model files on disk using structural fingerprinting
     pub fn find_transducer_model_dir_for_lang(base_dir: &Path, lang: &str) -> Option<(PathBuf, PathBuf, PathBuf, PathBuf)> {
         crate::asr::discovery::find_transducer_model_files(base_dir, "", lang)
-    }
-
-    /// Locate candidate streaming transducer model directories on disk (auto-detect)
-    #[allow(dead_code)]
-    pub fn find_transducer_model_dir(base_dir: &Path) -> Option<(PathBuf, PathBuf, PathBuf, PathBuf)> {
-        find_transducer_model_dir_for_lang(base_dir, "auto")
     }
 
     /// Dynamically locate offline Whisper ONNX model files on disk using structural fingerprinting

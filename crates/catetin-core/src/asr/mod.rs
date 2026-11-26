@@ -97,13 +97,12 @@ pub fn is_hallucination(text: &str) -> bool {
     }
 
     // Check for common YouTube / social media outro hallucinations
-    if lower.contains("subscribe")
+    if (lower.contains("subscribe")
         || lower.contains("subkrek")
         || lower.contains("langganan")
         || lower.contains("lonceng")
-        || lower.contains("notifikasi")
-    {
-        if lower.contains("like")
+        || lower.contains("notifikasi"))
+        && (lower.contains("like")
             || lower.contains("share")
             || lower.contains("video")
             || lower.contains("channel")
@@ -114,11 +113,10 @@ pub fn is_hallucination(text: &str) -> bool {
             || lower.contains("teman-teman")
             || lower.contains("gratis")
             || lower.contains("update")
-            || lower.contains("konten")
+            || lower.contains("konten"))
         {
             return true;
         }
-    }
 
     if lower.contains("jangan lupa")
         && (lower.contains("like")
@@ -203,11 +201,7 @@ pub fn is_hallucination(text: &str) -> bool {
         }
     }
 
-    if has_repetition_hallucination(trimmed) {
-        return true;
-    }
-
-    false
+    has_repetition_hallucination(trimmed)
 }
 
 /// Detects runaway autoregressive loop hallucinations in Whisper output.

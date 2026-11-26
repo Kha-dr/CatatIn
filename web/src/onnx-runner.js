@@ -36,8 +36,11 @@ export class OnnxRunner {
     // Performance telemetry
     this.lastLatencyMs = 0;
     this.lastRtf = '0.00';
+    this.lastResolvedSpeaker = 'Anda';
+    this.lastDiarizationMs = 0;
     this.totalInferences = 0;
     this.totalLatencyMs = 0;
+    this.diarization = true;
 
     // Callbacks
     this.onStatusChange = null;  // (status, info) => void
@@ -158,16 +161,25 @@ export class OnnxRunner {
         if (this.onProgress) {
           this.onProgress(data);
         }
+      } else if (type === 'diarization_status') {
+        if (this.onLog) {
+          const msg = data.status === 'ready'
+            ? 'Speaker Diarizer (CAM++) siap digunakan.'
+            : `Speaker Diarizer status: ${data.status}${data.error ? ` (${data.error})` : ''}`;
+          this.onLog('SYS', msg);
+        }
       } else if (type === 'result') {
-        const { id, text, speaker, timeStr, latencyMs, rtf, error } = data;
+        const { id, text, speaker, timeStr, latencyMs, diarizationMs, coalesced, coalescedCount, rtf, error } = data;
 
         if (typeof latencyMs === 'number') this.lastLatencyMs = latencyMs;
         if (rtf) this.lastRtf = rtf;
+        if (speaker) this.lastResolvedSpeaker = speaker;
+        this.lastDiarizationMs = diarizationMs || 0;
         this.totalInferences++;
         this.totalLatencyMs += this.lastLatencyMs;
 
-        const resolver = this.pendingTasks.get(id);
-        if (resolver) {
+        const task = this.pendingTasks.get(id);
+        if (task) {
           this.pendingTasks.delete(id);
 
           if (this.pendingTasks.size === 0 && this.status === 'transcribing') {
@@ -189,16 +201,30 @@ export class OnnxRunner {
           if (this.onLog) {
             if (error) {
               this.onLog('ERROR', `Tugas #${id} gagal: ${error}`);
+            } else if (coalesced) {
+              this.onLog('WHISPER', `Tugas #${id} digabung (coalesced) ke #${data.coalescedInto} [${speaker}]`);
             } else {
+              const diarInfo = diarizationMs > 0 ? `, Diar: ${diarizationMs}ms` : '';
               const shortText = text.length > 50 ? text.slice(0, 50) + '...' : text;
-              this.onLog('WHISPER', `Tugas #${id} selesai (${latencyMs}ms, RTF: ${rtf}x) [${speaker}]: "${shortText}"`);
+              this.onLog('WHISPER', `Tugas #${id} selesai (${latencyMs}ms${diarInfo}, RTF: ${rtf}x) [${speaker}]: "${shortText}"`);
             }
           }
 
           if (error) {
-            resolver.reject(new Error(error));
+            task.reject(new Error(error));
+          } else if (task.options && task.options.returnMetadata === true) {
+            task.resolve({
+              text,
+              speaker,
+              timeStr,
+              latencyMs,
+              diarizationMs: diarizationMs || 0,
+              coalesced: Boolean(coalesced),
+              coalescedCount: coalescedCount || 1,
+              rtf
+            });
           } else {
-            resolver.resolve(text);
+            task.resolve(text);
           }
         }
       }
@@ -284,6 +310,7 @@ export class OnnxRunner {
     const nextModel = config.whisperModel !== undefined ? config.whisperModel : this.whisperModel;
     const nextLang = config.language !== undefined ? config.language : this.language;
     const nextTransducer = config.transducerModel !== undefined ? config.transducerModel : this.transducerModel;
+    const nextDiarization = config.diarization !== undefined ? Boolean(config.diarization) : this.diarization;
 
     const pass1Changed = nextTransducer !== this.transducerModel || this.transducerStatus === 'error';
     const pass2Changed =
@@ -292,10 +319,12 @@ export class OnnxRunner {
       nextLang !== this.language ||
       this.status === 'error' ||
       this.status === 'idle';
+    const diarizationChanged = nextDiarization !== this.diarization;
 
     this.pass2Engine = nextEngine;
     this.whisperModel = nextModel;
     this.language = nextLang;
+    this.diarization = nextDiarization;
 
     if (pass1Changed) {
       this.transducerModel = nextTransducer;
@@ -324,7 +353,15 @@ export class OnnxRunner {
         data: {
           engine: this.pass2Engine,
           model: this.whisperModel,
-          language: this.language
+          language: this.language,
+          diarization: this.diarization
+        }
+      });
+    } else if (diarizationChanged && this.worker) {
+      this.worker.postMessage({
+        type: 'config',
+        data: {
+          diarization: this.diarization
         }
       });
     }
@@ -351,7 +388,13 @@ export class OnnxRunner {
     }
   }
 
-  async transcribeUtterance(pcm16k, speaker = 'Anda', timeStr = '') {
+  resetSpeakers() {
+    if (this.worker) {
+      this.worker.postMessage({ type: 'reset_speakers' });
+    }
+  }
+
+  async transcribeUtterance(pcm16k, speaker = 'Anda', timeStr = '', options = {}) {
     if (!this.worker || this.whisperModel === 'none') {
       return null;
     }
@@ -361,7 +404,7 @@ export class OnnxRunner {
     this.status = 'transcribing';
 
     return new Promise((resolve, reject) => {
-      this.pendingTasks.set(id, { resolve, reject, durationS, queuedAt: performance.now() });
+      this.pendingTasks.set(id, { resolve, reject, durationS, queuedAt: performance.now(), options });
 
       if (this.onTelemetry) {
         this.onTelemetry({
@@ -387,7 +430,8 @@ export class OnnxRunner {
           speaker,
           timeStr,
           language: this.language,
-          durationS
+          durationS,
+          contextPrompt: options.contextPrompt
         }
       }, transfer);
     });

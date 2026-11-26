@@ -139,6 +139,7 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
     super('direct-ort', 'Direct ORT Web (Local Whisper INT8)', 'CPU / Direct ORT');
     this.available = true;
     this.isReady = false;
+    this.threads = 1;
     this.backendName = 'Direct ORT Web (C-ABI INT8)';
 
     this.wasm = null;
@@ -160,12 +161,15 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
     this.encInValuesArr = null;
     this.encOutValuesArr = null;
     this.melDimsPtr = null;
+    this.melDataPtr = null;
 
     this.decInNamesArr = null;
     this.decOutNamesArr = null;
     this.decInValuesArr = null;
     this.decOutValuesArr = null;
     this.cacheDimsPtr = null;
+    this.kCachePtr = null;
+    this.vCachePtr = null;
     this.offsetDimsPtr = null;
     this.offsetDataPtr = null;
     this.tokenDimsPtr = null;
@@ -205,8 +209,17 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
       ortWasmFactory = mod.default;
     }
 
-    this.wasm = await ortWasmFactory();
-    this.wasm._OrtInit(1, 3); // 1 thread, log level 3 (quiet)
+    let hwConcurrency = 4;
+    if (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) {
+      hwConcurrency = navigator.hardwareConcurrency;
+    } else if (isNode) {
+      const os = await import('node:os');
+      hwConcurrency = os.cpus()?.length || 4;
+    }
+    this.threads = Math.min(4, Math.max(1, hwConcurrency));
+    this.backendName = `Direct ORT Web (C-ABI INT8, ${this.threads}T)`;
+    this.wasm = await ortWasmFactory({ numThreads: this.threads });
+    this.wasm._OrtInit(this.threads, 3);
 
     // 2. Muat kamus token base-tokens.txt
     if (onProgress) onProgress({ status: 'progress', progress: 0.2, message: 'Memuat kamus token Whisper...' });
@@ -254,8 +267,13 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
     }
 
     // 7. Warmup model
-    if (onProgress) onProgress({ status: 'progress', progress: 0.9, message: 'Menjalankan warmup pipeline...' });
-    await this.warmup();
+    try {
+      if (onProgress) onProgress({ status: 'progress', progress: 0.9, message: 'Menjalankan warmup pipeline...' });
+      await this.warmup();
+    } catch (warmupErr) {
+      await this.dispose();
+      throw warmupErr;
+    }
 
     this.isReady = true;
     if (onProgress) onProgress({ status: 'ready', progress: 1.0, message: 'Direct ORT Engine siap digunakan.' });
@@ -279,6 +297,7 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
     wasm.HEAP32[this.melDimsPtr >> 2] = 1;
     wasm.HEAP32[(this.melDimsPtr >> 2) + 1] = 80;
     wasm.HEAP32[(this.melDimsPtr >> 2) + 2] = 3000;
+    this.melDataPtr = wasm._malloc(80 * 3000 * 4);
 
     // Decoder IO
     this.decInNamesArr = wasm._malloc(24);
@@ -299,6 +318,10 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
     wasm.HEAP32[(this.cacheDimsPtr >> 2) + 1] = 1;
     wasm.HEAP32[(this.cacheDimsPtr >> 2) + 2] = 448;
     wasm.HEAP32[(this.cacheDimsPtr >> 2) + 3] = 512;
+
+    const cacheBytes = 6 * 1 * 448 * 512 * 4;
+    this.kCachePtr = wasm._malloc(cacheBytes);
+    this.vCachePtr = wasm._malloc(cacheBytes);
 
     this.offsetDimsPtr = wasm._malloc(4);
     wasm.HEAP32[this.offsetDimsPtr >> 2] = 1;
@@ -348,10 +371,9 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
 
     // 2. Jalankan Encoder
     const melSize = 80 * 3000;
-    const melDataPtr = wasm._malloc(melSize * 4);
-    wasm.HEAPF32.set(melData, melDataPtr >> 2);
+    wasm.HEAPF32.set(melData, this.melDataPtr >> 2);
 
-    const melTensor = wasm._OrtCreateTensor(1, melDataPtr, melSize * 4, this.melDimsPtr, 3, 1);
+    const melTensor = wasm._OrtCreateTensor(1, this.melDataPtr, melSize * 4, this.melDimsPtr, 3, 1);
     wasm.HEAP32[this.encInValuesArr >> 2] = melTensor;
     wasm.HEAP32[this.encOutValuesArr >> 2] = 0;
     wasm.HEAP32[(this.encOutValuesArr >> 2) + 1] = 0;
@@ -365,7 +387,6 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
       crossV = wasm.HEAP32[(this.encOutValuesArr >> 2) + 1];
     } finally {
       wasm._OrtReleaseTensor(melTensor);
-      wasm._free(melDataPtr);
     }
 
     // 3. Autoregressive Greedy Decoder Loop
@@ -384,13 +405,11 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
     // Inisialisasi K/V Cache: zeros [6, 1, 448, 512]
     const cacheSize = 6 * 1 * 448 * 512;
     const cacheBytes = cacheSize * 4;
-    const kCachePtr = wasm._malloc(cacheBytes);
-    const vCachePtr = wasm._malloc(cacheBytes);
-    wasm.HEAPF32.fill(0, kCachePtr >> 2, (kCachePtr >> 2) + cacheSize);
-    wasm.HEAPF32.fill(0, vCachePtr >> 2, (vCachePtr >> 2) + cacheSize);
+    wasm.HEAPF32.fill(0, this.kCachePtr >> 2, (this.kCachePtr >> 2) + cacheSize);
+    wasm.HEAPF32.fill(0, this.vCachePtr >> 2, (this.vCachePtr >> 2) + cacheSize);
 
-    let curKTensor = wasm._OrtCreateTensor(1, kCachePtr, cacheBytes, this.cacheDimsPtr, 4, 1);
-    let curVTensor = wasm._OrtCreateTensor(1, vCachePtr, cacheBytes, this.cacheDimsPtr, 4, 1);
+    let curKTensor = wasm._OrtCreateTensor(1, this.kCachePtr, cacheBytes, this.cacheDimsPtr, 4, 1);
+    let curVTensor = wasm._OrtCreateTensor(1, this.vCachePtr, cacheBytes, this.cacheDimsPtr, 4, 1);
 
     // Set cross K & V yang tetap sepanjang loop
     wasm.HEAP32[(this.decInValuesArr >> 2) + 3] = crossK;
@@ -506,8 +525,6 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
       if (curVTensor) wasm._OrtReleaseTensor(curVTensor);
       if (crossK) wasm._OrtReleaseTensor(crossK);
       if (crossV) wasm._OrtReleaseTensor(crossV);
-      wasm._free(kCachePtr);
-      wasm._free(vCachePtr);
     }
 
     const tEnd = performance.now();
@@ -594,7 +611,8 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
         this.encInNamesArr, this.encOutNamesArr, this.encInValuesArr, this.encOutValuesArr, this.melDimsPtr,
         this.decInNamesArr, this.decOutNamesArr, this.decInValuesArr, this.decOutValuesArr,
         this.cacheDimsPtr, this.offsetDimsPtr, this.offsetDataPtr, this.tokenDimsPtr,
-        this.step1TokenDataPtr, this.infoPtr
+        this.step1TokenDataPtr, this.infoPtr,
+        this.melDataPtr, this.kCachePtr, this.vCachePtr
       ];
       for (const p of ptrs) {
         if (p) {
@@ -606,11 +624,14 @@ export class Pass2DirectOrtEngine extends Pass2Engine {
       this.encInValuesArr = null;
       this.encOutValuesArr = null;
       this.melDimsPtr = null;
+      this.melDataPtr = null;
       this.decInNamesArr = null;
       this.decOutNamesArr = null;
       this.decInValuesArr = null;
       this.decOutValuesArr = null;
       this.cacheDimsPtr = null;
+      this.kCachePtr = null;
+      this.vCachePtr = null;
       this.offsetDimsPtr = null;
       this.offsetDataPtr = null;
       this.tokenDimsPtr = null;

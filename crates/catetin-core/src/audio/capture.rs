@@ -168,10 +168,6 @@ impl DualAudioCapture {
         Self::from_input_and_all_outputs(&input_device, &output_device, host.output_devices().ok())
     }
 
-    pub fn from_devices(input_device: &Device, output_device: &Device) -> Result<Self> {
-        Self::from_input_and_all_outputs::<std::vec::IntoIter<Device>>(input_device, output_device, None)
-    }
-
     fn from_input_and_all_outputs<I: Iterator<Item = Device>>(
         input_device: &Device,
         primary_output: &Device,

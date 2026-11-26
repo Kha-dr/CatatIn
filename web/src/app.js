@@ -497,7 +497,15 @@ class CatetinApp {
       this.transcriptView.setLiveTurn(speakerLabel, durationS, 'Memproses transkrip final...');
 
       try {
-        const rawText = await this.onnx.transcribeUtterance(utterance, speakerLabel, timeStr);
+        const result = await this.onnx.transcribeUtterance(utterance, speakerLabel, timeStr, { returnMetadata: true });
+        const isObj = result !== null && typeof result === 'object';
+        if (isObj && result.coalesced) {
+          this.transcriptView.clearLiveTurn();
+          return;
+        }
+        const rawText = isObj ? result.text : result;
+        const resolvedSpeaker = (isObj && result.speaker) ? result.speaker : speakerLabel;
+
         if (!rawText || !rawText.trim()) {
           this.transcriptView.clearLiveTurn();
           return;
@@ -513,11 +521,11 @@ class CatetinApp {
         const cleanText = this.audio.formatUtterance(cleanedText);
         this.transcriptView.clearLiveTurn();
         if (cleanText) {
-          this.transcriptView.addSegment(speakerLabel, cleanText, timeStr);
+          this.transcriptView.addSegment(resolvedSpeaker, cleanText, timeStr);
           if (!this.settings.hideNotes) {
             this.notesView.updateInsights(this.transcriptView.getSegments());
           }
-          this.telemetry.log('STREAM', `Transkrip dirender [${speakerLabel}]: "${cleanText.slice(0, 50)}..."`);
+          this.telemetry.log('STREAM', `Transkrip dirender [${resolvedSpeaker}]: "${cleanText.slice(0, 50)}..."`);
         }
       } catch (err) {
         this.transcriptView.clearLiveTurn();
@@ -575,6 +583,9 @@ class CatetinApp {
 
     if (this.isRecording) {
       this.audio.stopSession();
+      if (typeof this.onnx.resetSpeakers === 'function') {
+        this.onnx.resetSpeakers();
+      }
       this.isRecording = false;
       this.isPaused = false;
       this.btnSession.textContent = 'Mulai';
@@ -589,6 +600,9 @@ class CatetinApp {
 
     try {
       await this.audio.startSession();
+      if (typeof this.onnx.resetSpeakers === 'function') {
+        this.onnx.resetSpeakers();
+      }
 
       if (this.micWanted) {
         try {

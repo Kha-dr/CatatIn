@@ -636,7 +636,7 @@ fn main() -> Result<()> {
                     needs_redraw = true;
                 }
                 custom_query if custom_query.starts_with('?') || custom_query.starts_with("ask ") => {
-                    let question = custom_query.trim_start_matches(|c| c == '?' || c == ' ').trim().to_string();
+                    let question = custom_query.trim_start_matches(['?', ' ']).trim().to_string();
                     if !question.is_empty() {
                         assistant_state.status_msg = Some("Thinking...".into());
                         let url = config.assistant_url.clone();
@@ -726,8 +726,8 @@ fn main() -> Result<()> {
         }
 
         // Safety clear stale raw turns when silence resumes and no transcription is in flight for > 3s
-        if !paused && !handle.is_speaking() && handle.transcribing_count() == 0 {
-            if !live_raw_turns.is_empty() {
+        if !paused && !handle.is_speaking() && handle.transcribing_count() == 0
+            && !live_raw_turns.is_empty() {
                 let now_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
@@ -738,7 +738,6 @@ fn main() -> Result<()> {
                     needs_redraw = true;
                 }
             }
-        }
 
         if rebuild_left {
             let (term_w, _) = last_term_size;
@@ -909,6 +908,7 @@ fn main() -> Result<()> {
         // Drain any leftover keys in buffer before waiting for S/D choice
         while kb::poll_key().is_some() {}
 
+        #[cfg(windows)]
         let want_save = loop {
             if let Some(key) = kb::poll_key() {
                 match key as u8 {
@@ -923,14 +923,13 @@ fn main() -> Result<()> {
                     _ => {}
                 }
             }
-            #[cfg(not(windows))]
-            {
-                let answer = kb::read_line("");
-                let trimmed = answer.trim().to_lowercase();
-                break !matches!(trimmed.as_str(), "d" | "n" | "no" | "discard" | "buang" | "batal");
-            }
-            #[cfg(windows)]
             std::thread::sleep(Duration::from_millis(20));
+        };
+        #[cfg(not(windows))]
+        let want_save = {
+            let answer = kb::read_line("");
+            let trimmed = answer.trim().to_lowercase();
+            !matches!(trimmed.as_str(), "d" | "n" | "no" | "discard" | "buang" | "batal")
         };
 
         drop(_raw_guard);

@@ -4,6 +4,7 @@ use catetin_core::events::SpeakerId;
 use catetin_core::i18n::UiLanguage;
 use catetin_core::pipeline::DiarizationMode;
 
+#[derive(Default)]
 pub struct AssistantState {
     pub topics: Vec<String>,
     pub actions: Vec<String>,
@@ -11,16 +12,6 @@ pub struct AssistantState {
     pub qa_history: Vec<(String, String)>,
 }
 
-impl Default for AssistantState {
-    fn default() -> Self {
-        Self {
-            topics: Vec::new(),
-            actions: Vec::new(),
-            status_msg: None,
-            qa_history: Vec::new(),
-        }
-    }
-}
 
 pub fn get_terminal_size() -> (usize, usize) {
     #[cfg(windows)]

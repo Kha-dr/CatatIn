@@ -4,6 +4,7 @@
 export class AudioEngine {
   constructor() {
     this.audioCtx = null;
+    this.workletReady = false;
     this.isRunning = false;
     this.isPaused = false;
 
@@ -86,12 +87,23 @@ export class AudioEngine {
   async _ensureAudioContext() {
     if (!this.audioCtx || this.audioCtx.state === 'closed') {
       this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      this.workletReady = false;
       this.silentGainNode = this.audioCtx.createGain();
       this.silentGainNode.gain.value = 0.0;
       this.silentGainNode.connect(this.audioCtx.destination);
     }
     if (this.audioCtx.state === 'suspended') {
       await this.audioCtx.resume();
+    }
+    if (!this.workletReady && this.audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+      try {
+        const workletUrl = new URL('./workers/audio-capture.worklet.js', import.meta.url).href;
+        await this.audioCtx.audioWorklet.addModule(workletUrl);
+        this.workletReady = true;
+      } catch (workletErr) {
+        console.warn('[AudioEngine] Gagal memuat AudioWorklet module:', workletErr);
+        this.workletReady = false;
+      }
     }
   }
 
@@ -121,6 +133,14 @@ export class AudioEngine {
       this._flushContextUtterance(ctx);
     }
     try {
+      if (ctx.processorNode?.port) {
+        try {
+          ctx.processorNode.port.onmessage = null;
+          ctx.processorNode.port.close();
+        } catch (err) {
+          console.warn(err);
+        }
+      }
       if (ctx.processorNode) ctx.processorNode.disconnect();
       if (ctx.sourceNode) ctx.sourceNode.disconnect();
       if (ctx.stream) ctx.stream.getTracks().forEach(t => t.stop());
@@ -323,148 +343,161 @@ export class AudioEngine {
 
   _setupStreamPipeline(ctx) {
     const sourceNode = this.audioCtx.createMediaStreamSource(ctx.stream);
-    const bufferSize = 4096;
-    const processor = this.audioCtx.createScriptProcessor(bufferSize, 1, 1);
-
     ctx.sourceNode = sourceNode;
-    ctx.processorNode = processor;
 
-    processor.onaudioprocess = (event) => {
-      if (!this.isRunning || this.isPaused || !ctx.resampler || !ctx.segmenter) return;
+    if (this.workletReady && typeof AudioWorkletNode !== 'undefined') {
+      const workletNode = new AudioWorkletNode(this.audioCtx, 'catetin-capture-processor');
+      workletNode.port.onmessage = (e) => {
+        if (e.data instanceof Float32Array) {
+          this._processInputSamples(ctx, e.data);
+        }
+      };
+      sourceNode.connect(workletNode);
+      workletNode.connect(this.silentGainNode);
+      ctx.processorNode = workletNode;
+    } else {
+      const bufferSize = 4096;
+      const processor = this.audioCtx.createScriptProcessor(bufferSize, 1, 1);
+      processor.onaudioprocess = (event) => {
+        this._processInputSamples(ctx, event.inputBuffer.getChannelData(0));
+      };
+      sourceNode.connect(processor);
+      processor.connect(this.silentGainNode);
+      ctx.processorNode = processor;
+    }
+  }
 
-      const inputData = event.inputBuffer.getChannelData(0);
-      const memF32 = this._getMemF32();
-      if (!memF32) return;
+  _processInputSamples(ctx, inputData) {
+    if (!this.isRunning || this.isPaused || !ctx.resampler || !ctx.segmenter) return;
 
-      const inOffset = this.inBufPtr / 4;
-      const len = Math.min(inputData.length, this.inBufCap);
-      if (inputData.length <= this.inBufCap) {
-        memF32.set(inputData, inOffset);
-      } else {
-        memF32.set(inputData.subarray(0, len), inOffset);
+    const memF32 = this._getMemF32();
+    if (!memF32) return;
+
+    const inOffset = this.inBufPtr / 4;
+    const len = Math.min(inputData.length, this.inBufCap);
+    if (inputData.length <= this.inBufCap) {
+      memF32.set(inputData, inOffset);
+    } else {
+      memF32.set(inputData.subarray(0, len), inOffset);
+    }
+
+    // Resample input -> 16kHz mono menggunakan resampler khusus stream ini
+    const resampledLen = this.wasm.catetin_resampler_process(
+      ctx.resampler,
+      this.inBufPtr,
+      len,
+      this.resampleBufPtr,
+      this.resampleBufCap
+    );
+
+    if (resampledLen <= 0) return;
+
+    const rms = this.wasm.catetin_vad_frame_rms(this.resampleBufPtr, resampledLen);
+
+    if (this.onVolume) {
+      this.onVolume(Math.min(1.0, rms * 5.0));
+    }
+
+    // Feed segmenter khusus stream ini
+    const utteranceLen = this.wasm.catetin_segmenter_feed(
+      ctx.segmenter,
+      this.resampleBufPtr,
+      resampledLen,
+      this.utteranceBufPtr,
+      this.utteranceBufCap
+    );
+
+    const speaking = this.wasm.catetin_segmenter_is_speaking(ctx.segmenter) === 1;
+
+    if (speaking) {
+      if (!this.transducerOwner) {
+        this.transducerOwner = ctx.label;
       }
-
-      // Resample input -> 16kHz mono menggunakan resampler khusus stream ini
-      const resampledLen = this.wasm.catetin_resampler_process(
-        ctx.resampler,
-        this.inBufPtr,
-        len,
-        this.resampleBufPtr,
-        this.resampleBufCap
-      );
-
-      if (resampledLen <= 0) return;
-
-      const rms = this.wasm.catetin_vad_frame_rms(0, this.resampleBufPtr, resampledLen);
-
-      if (this.onVolume) {
-        this.onVolume(Math.min(1.0, rms * 5.0));
+      ctx.turnSpeechSamples += resampledLen;
+      if (this.transducerOwner === ctx.label && this.onTransducerChunk) {
+        const resOffset = this.resampleBufPtr / 4;
+        const currentMem = this._getMemF32();
+        const resampledView = currentMem.subarray(resOffset, resOffset + resampledLen);
+        this.onTransducerChunk(resampledView, ctx.label, ctx.turnSpeechSamples / 16000);
       }
-
-      // Feed segmenter khusus stream ini
-      const utteranceLen = this.wasm.catetin_segmenter_feed(
-        ctx.segmenter,
-        this.resampleBufPtr,
-        resampledLen,
-        this.utteranceBufPtr,
-        this.utteranceBufCap
-      );
-
-      const speaking = this.wasm.catetin_segmenter_is_speaking(ctx.segmenter) === 1;
-
-      if (speaking) {
-        if (!this.transducerOwner) {
-          this.transducerOwner = ctx.label;
-        }
-        ctx.turnSpeechSamples += resampledLen;
-        if (this.transducerOwner === ctx.label && this.onTransducerChunk) {
-          const resOffset = this.resampleBufPtr / 4;
-          const currentMem = this._getMemF32();
-          const resampledView = currentMem.subarray(resOffset, resOffset + resampledLen);
-          this.onTransducerChunk(resampledView, ctx.label, ctx.turnSpeechSamples / 16000);
-        }
-      } else {
-        if (ctx.turnSpeechSamples > 0) {
-          if (this.transducerOwner === ctx.label) {
-            this.transducerOwner = null;
-            if (this.onTurnFinished) {
-              this.onTurnFinished(ctx.label);
-            }
-          }
-        }
-        ctx.turnSpeechSamples = 0;
-      }
-
-      if (speaking !== ctx.isSpeaking) {
-        ctx.isSpeaking = speaking;
-        this._recomputeGlobalSpeaking(rms);
-        if (this.onLog) {
-          this.onLog('VAD', speaking ? `Suara terdeteksi pada [${ctx.label}] (RMS: ${rms.toFixed(3)})` : `Suara berhenti pada [${ctx.label}].`);
-        }
-      }
-
-      if (speaking) {
-        const durS = ctx.turnSpeechSamples / 16000;
-        if (this.onSpeechProgress) {
-          this.onSpeechProgress({
-            speaker: ctx.label,
-            durationS: durS,
-            rms
-          });
-        }
-
-        // Potong turn lebih awal pada >= 4.5s jika terdapat penurunan energi (< 0.005)
-        if (durS >= 4.5 && rms < 0.005) {
-          const earlyLen = this.wasm.catetin_segmenter_flush(
-            ctx.segmenter,
-            this.utteranceBufPtr,
-            this.utteranceBufCap
-          );
-          if (earlyLen > 0) {
-            if (this.transducerOwner === ctx.label) {
-              this.transducerOwner = null;
-              if (this.onTurnFinished) this.onTurnFinished(ctx.label);
-            }
-            ctx.turnSpeechSamples = 0;
-            const outOffset = this.utteranceBufPtr / 4;
-            const latestMem = this._getMemF32();
-            const utterance = new Float32Array(latestMem.subarray(outOffset, outOffset + earlyLen));
-
-            if (this.onLog) {
-              this.onLog('QUEUE', `Turn dipotong pada 4.5s [${ctx.label}] -> Kirim ke ASR Worker`);
-            }
-
-            if (this.onUtteranceReady) {
-              this.onUtteranceReady(utterance, ctx.label);
-            }
-          }
-        }
-      }
-
-      // Spoken turn endpointed by natural silence or 9s limit
-      if (utteranceLen > 0) {
+    } else {
+      if (ctx.turnSpeechSamples > 0) {
         if (this.transducerOwner === ctx.label) {
           this.transducerOwner = null;
-          if (this.onTurnFinished) this.onTurnFinished(ctx.label);
-        }
-        ctx.turnSpeechSamples = 0;
-        const outOffset = this.utteranceBufPtr / 4;
-        const latestMem = this._getMemF32();
-        const utterance = new Float32Array(latestMem.subarray(outOffset, outOffset + utteranceLen));
-
-        if (this.onLog) {
-          const durS = (utteranceLen / 16000).toFixed(1);
-          this.onLog('QUEUE', `Turn selesai [${durS}s, ${ctx.label}] -> Kirim ke ASR Worker`);
-        }
-
-        if (this.onUtteranceReady) {
-          this.onUtteranceReady(utterance, ctx.label);
+          if (this.onTurnFinished) {
+            this.onTurnFinished(ctx.label);
+          }
         }
       }
-    };
+      ctx.turnSpeechSamples = 0;
+    }
 
-    sourceNode.connect(processor);
-    processor.connect(this.silentGainNode);
+    if (speaking !== ctx.isSpeaking) {
+      ctx.isSpeaking = speaking;
+      this._recomputeGlobalSpeaking(rms);
+      if (this.onLog) {
+        this.onLog('VAD', speaking ? `Suara terdeteksi pada [${ctx.label}] (RMS: ${rms.toFixed(3)})` : `Suara berhenti pada [${ctx.label}].`);
+      }
+    }
+
+    if (speaking) {
+      const durS = ctx.turnSpeechSamples / 16000;
+      if (this.onSpeechProgress) {
+        this.onSpeechProgress({
+          speaker: ctx.label,
+          durationS: durS,
+          rms
+        });
+      }
+
+      // Potong turn lebih awal pada >= 4.5s jika terdapat penurunan energi (< 0.005)
+      if (durS >= 4.5 && rms < 0.005) {
+        const earlyLen = this.wasm.catetin_segmenter_flush(
+          ctx.segmenter,
+          this.utteranceBufPtr,
+          this.utteranceBufCap
+        );
+        if (earlyLen > 0) {
+          if (this.transducerOwner === ctx.label) {
+            this.transducerOwner = null;
+            if (this.onTurnFinished) this.onTurnFinished(ctx.label);
+          }
+          ctx.turnSpeechSamples = 0;
+          const outOffset = this.utteranceBufPtr / 4;
+          const latestMem = this._getMemF32();
+          const utterance = new Float32Array(latestMem.subarray(outOffset, outOffset + earlyLen));
+
+          if (this.onLog) {
+            this.onLog('QUEUE', `Turn dipotong pada 4.5s [${ctx.label}] -> Kirim ke ASR Worker`);
+          }
+
+          if (this.onUtteranceReady) {
+            this.onUtteranceReady(utterance, ctx.label);
+          }
+        }
+      }
+    }
+
+    // Spoken turn endpointed by natural silence or 9s limit
+    if (utteranceLen > 0) {
+      if (this.transducerOwner === ctx.label) {
+        this.transducerOwner = null;
+        if (this.onTurnFinished) this.onTurnFinished(ctx.label);
+      }
+      ctx.turnSpeechSamples = 0;
+      const outOffset = this.utteranceBufPtr / 4;
+      const latestMem = this._getMemF32();
+      const utterance = new Float32Array(latestMem.subarray(outOffset, outOffset + utteranceLen));
+
+      if (this.onLog) {
+        const durS = (utteranceLen / 16000).toFixed(1);
+        this.onLog('QUEUE', `Turn selesai [${durS}s, ${ctx.label}] -> Kirim ke ASR Worker`);
+      }
+
+      if (this.onUtteranceReady) {
+        this.onUtteranceReady(utterance, ctx.label);
+      }
+    }
   }
 
   pause() {

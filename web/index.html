@@ -58,9 +58,11 @@
           <select id="setting-pass2-engine" class="select-input">
             <option value="webgpu" selected>WebGPU (Akselerasi GPU Shader)</option>
             <option value="wasm-simd">Multi-Thread CPU SIMD (WASM 8-Core)</option>
-            <option value="webnn" disabled>WebNN (OS DirectML / NPU Native) (Belum Tersedia)</option>
+            <option value="webnn">WebNN (OS DirectML / NPU Native - Butuh Flag WebNN)</option>
+            <option value="webnn-gpu">WebNN GPU (OS DirectML FP32)</option>
             <option value="direct-ort">Direct ORT Web (Local Whisper Base INT8)</option>
-            <option value="wasm-ggml" disabled>whisper.cpp GGML WASM (Local Q8_0 - 1:1 CLI) (Belum Tersedia)</option>
+            <option value="wasm-ggml">whisper.cpp GGML WASM (Local Q8_0 - Butuh Build WASM)</option>
+            <option value="litert">LiteRT.js (TFLite WebGPU / XNNPACK - Eksperimental)</option>
           </select>
         </div>
 

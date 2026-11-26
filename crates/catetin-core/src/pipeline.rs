@@ -148,7 +148,6 @@ impl Drop for PipelineHandle {
 }
 
 struct AsrTask {
-    #[allow(dead_code)]
     turn_start_ms: u64,
     timestamp_ms: u64,
     speaker: SpeakerId,
@@ -170,8 +169,6 @@ struct WindowEntry {
     confidence: f32,
     is_loopback: bool,
     context_before: String,
-    #[allow(dead_code)]
-    refined: bool,
 }
 
 /// Duration-weighted retroactive speaker smoothing over the recent 45s window (<0.2ms CPU).
@@ -491,7 +488,6 @@ impl CatetinPipeline {
                                         confidence: 0.85,
                                         is_loopback: task.is_loopback,
                                         context_before,
-                                        refined: false,
                                     });
                                 } else if task.has_live_transducer {
                                     let _ = event_sender.send(TranscriptEvent {
@@ -582,7 +578,6 @@ impl CatetinPipeline {
                                 confidence,
                                 is_loopback: task.is_loopback,
                                 context_before,
-                                refined: false,
                             });
 
                             // PASS 2: Selective Window Refinement & Boundary Stitching
@@ -706,7 +701,6 @@ impl CatetinPipeline {
                                                 confidence: refined_conf,
                                                 is_loopback: task.is_loopback,
                                                 context_before: prompt_before,
-                                                refined: true,
                                             });
                                         }
                                     }

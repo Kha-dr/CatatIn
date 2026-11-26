@@ -83,12 +83,12 @@ pub fn generate_summary(
             in_actions = true;
             in_topics = false;
         } else if in_topics && !trimmed.is_empty() {
-            let clean = trimmed.trim_start_matches(|c| c == '-' || c == '*' || c == '•').trim();
+            let clean = trimmed.trim_start_matches(['-', '*', '•']).trim();
             if !clean.is_empty() {
                 topics.push(clean.to_string());
             }
         } else if in_actions && !trimmed.is_empty() {
-            let clean = trimmed.trim_start_matches(|c| c == '-' || c == '*' || c == '•').trim();
+            let clean = trimmed.trim_start_matches(['-', '*', '•']).trim();
             if !clean.is_empty() {
                 actions.push(clean.to_string());
             }

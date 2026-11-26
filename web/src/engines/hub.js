@@ -4,8 +4,31 @@
 import { Pass2WebGpuEngine } from './pass2-webgpu.js';
 import { Pass2WasmSimdEngine } from './pass2-wasm-simd.js';
 import { Pass2WebNnEngine } from './pass2-webnn.js';
+import { Pass2WebNnGpuEngine } from './pass2-webnn-gpu.js';
 import { Pass2DirectOrtEngine } from './pass2-direct-ort.js';
 import { Pass2WasmGgmlEngine } from './pass2-wasm-ggml.js';
+import { Pass2LiteRtEngine } from './pass2-litert.js';
+
+export function createPass2Engine(engineId) {
+  switch (engineId) {
+    case 'wasm-simd':
+      return new Pass2WasmSimdEngine();
+    case 'webnn':
+      return new Pass2WebNnEngine();
+    case 'webnn-gpu':
+      return new Pass2WebNnGpuEngine();
+    case 'direct-ort':
+      return new Pass2DirectOrtEngine();
+    case 'wasm-ggml':
+      return new Pass2WasmGgmlEngine();
+    case 'litert':
+      return new Pass2LiteRtEngine();
+    case 'webgpu':
+      return new Pass2WebGpuEngine();
+    default:
+      throw new Error(`Engine Pass 2 tidak dikenal: ${engineId}`);
+  }
+}
 
 export class Pass2Hub {
   constructor() {
@@ -16,20 +39,7 @@ export class Pass2Hub {
   }
 
   createEngineInstance(engineId) {
-    switch (engineId) {
-      case 'wasm-simd':
-        return new Pass2WasmSimdEngine();
-      case 'webnn':
-        return new Pass2WebNnEngine();
-      case 'direct-ort':
-        return new Pass2DirectOrtEngine();
-      case 'wasm-ggml':
-        return new Pass2WasmGgmlEngine();
-      case 'webgpu':
-        return new Pass2WebGpuEngine();
-      default:
-        throw new Error(`Engine Pass 2 tidak dikenal: ${engineId}`);
-    }
+    return createPass2Engine(engineId);
   }
 
   async setEngine(engineId, { model, language }, onProgress = null) {
@@ -91,7 +101,7 @@ export class Pass2Hub {
   }
 
   async runModelTestInWorker(engineId, modelName, onProgress = null) {
-    if (typeof Worker === 'undefined' || engineId === 'direct-ort') {
+    if (typeof Worker === 'undefined') {
       try {
         const engine = this.createEngineInstance(engineId);
         return await engine.testHardware(modelName, onProgress);
@@ -116,7 +126,9 @@ export class Pass2Hub {
         if (worker) {
           try {
             worker.terminate();
-          } catch (_) {}
+          } catch (err) {
+            console.warn('[Pass2Hub] Gagal menghentikan worker:', err);
+          }
           worker = null;
         }
       };
@@ -131,20 +143,15 @@ export class Pass2Hub {
       try {
         worker = new Worker(new URL('../workers/readiness.worker.js', import.meta.url), { type: 'module' });
       } catch (err) {
-        try {
-          const engine = this.createEngineInstance(engineId);
-          resolve(engine.testHardware(modelName, onProgress));
-        } catch (fallbackErr) {
-          resolve({
-            engineId,
-            model: modelName,
-            supported: false,
-            initMs: 0,
-            decodeMs: 0,
-            rtf: Infinity,
-            error: fallbackErr.message || String(fallbackErr)
-          });
-        }
+        resolve({
+          engineId,
+          model: modelName,
+          supported: false,
+          initMs: 0,
+          decodeMs: 0,
+          rtf: Infinity,
+          error: `Gagal membuat readiness worker: ${err.message || String(err)}`
+        });
         return;
       }
 
@@ -154,7 +161,9 @@ export class Pass2Hub {
           if (typeof onProgress === 'function') {
             try {
               onProgress(data.message);
-            } catch (_) {}
+            } catch (err) {
+              console.warn('[Pass2Hub] onProgress callback error:', err);
+            }
           }
         } else if (data.type === 'RESULT') {
           finish(data.result);
@@ -188,14 +197,16 @@ export class Pass2Hub {
   }
 
   async runReadinessTests(onProgress = null) {
-    const candidateEngines = ['webgpu', 'wasm-simd', 'direct-ort'];
+    const candidateEngines = ['webgpu', 'webnn', 'wasm-simd', 'direct-ort'];
     const results = [];
 
     const notify = (stepInfo) => {
       if (typeof onProgress === 'function') {
         try {
           onProgress(stepInfo);
-        } catch (_) {}
+        } catch (err) {
+          console.warn('[Pass2Hub] notify callback error:', err);
+        }
       }
     };
 
@@ -289,6 +300,7 @@ export class Pass2Hub {
     };
     const enginePriority = {
       'webgpu': 2,
+      'webnn': 2,
       'wasm-simd': 1,
       'direct-ort': 1
     };
@@ -312,11 +324,11 @@ export class Pass2Hub {
     }
 
     let candidates = passing;
-    const hasWebGpuPassing = passing.some(r => r.engineId === 'webgpu');
+    const hasHwAccelPassing = passing.some(r => r.engineId === 'webgpu' || r.engineId === 'webnn');
 
-    // Jika ada kandidat WebGPU yang qualified, prioritaskan WebGPU di atas CPU (wasm-simd / direct-ort)
-    if (hasWebGpuPassing) {
-      candidates = candidates.filter(r => r.engineId === 'webgpu');
+    // Jika ada kandidat akselerasi hardware (WebGPU / WebNN) yang qualified, prioritaskan di atas CPU (wasm-simd / direct-ort)
+    if (hasHwAccelPassing) {
+      candidates = candidates.filter(r => r.engineId === 'webgpu' || r.engineId === 'webnn');
     }
 
     candidates.sort((a, b) => {

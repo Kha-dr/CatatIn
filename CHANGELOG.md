@@ -6,7 +6,112 @@ Semua perubahan penting pada proyek CatatIn akan dicatat dalam berkas ini. Forma
 
 ## [Unreleased]
 
-### Ditambahkan & Dioptimalkan (Implementasi Adapter C-ABI WASM-GGML, Direct ORT, & Verifikasi Matriks)
+### Dibersihkan (Audit Ponytail/Chisle `web/` + `crates/`) ([SELESAI & TERVERIFIKASI])
+- **Dihapus (berkas mati):** `web/src/opfs-storage.js` (tidak di-import di mana pun, berisi fallback diam-diam OPFS→IndexedDB) dan `web/hunting-bench.html` (halaman diagnostik sekali pakai; tumpang-tindih dengan `benchmark.html`).
+- **Zero Silent Fallback:** `hub.js` `runModelTestInWorker` tidak lagi menjalankan probe di main thread saat `new Worker` gagal, tetapi mengembalikan `supported:false` + alasan. `SherpaWhisperEngine::new` (`transducer.rs`) kini mencatat `log::warn!` saat provider DirectML/CUDA gagal sebelum turun ke CPU. `pass2-interface.js` tidak lagi menelan error `dispose()` (`console.warn`).
+- **Factory tunggal:** `createPass2Engine()` diekspor dari `hub.js` dan dipakai `readiness.worker.js`, menggantikan switch duplikat (worker kini ikut mengenal `wasm-ggml`).
+- **`catetin.wasm` (124.779 → 111.054 byte):** Menghapus 10 ekspor yang tidak dipanggil JS (`catetin_vad_new/free/process_frame`, `catetin_clusterer_*` ×5, `catetin_cosine_similarity`, `catetin_ipa_to_indonesian`). `catetin_vad_frame_rms(frame_ptr, frame_len)` kehilangan parameter `ptr` yang selalu `0` (`audio-engine.js` disesuaikan). Di-rebuild via Docker `rust:1-slim-bookworm`; paritas output lama vs baru dicek dengan `scratch/verify-cleanup-wasm.mjs`.
+- **Rust dead code:** Menghapus `auto_load_locales`, `LocaleCatalog::available_languages`, `get_log_file_path` + static `LOG_FILE_PATH`, `AppConfig::is_onnx_tier` (selalu `true`), `transducer_display_name`, `DualAudioCapture::from_devices`, `find_transducer_model_dir`, field `ModelPreset::is_transducer` dan `WindowEntry::refined` (ditulis, tak pernah dibaca), serta `.replace(' ', " ")` no-op. `kb::read_line` jadi `#[cfg(not(windows))]`, menggantikan `#[allow(dead_code)]`.
+- **Clippy:** Memperbaiki error `never_loop` di `main.rs` (prompt Simpan/Buang dipisah per platform) dan 20+ lint mekanis (`clippy --fix`, sudah ditinjau: collapsible-if, `derive(Default)`, `println!`, `is_empty`, char array).
+- **`sw.js`:** Cache `v15`, menambah `pass2-webnn-gpu.js` & `pass2-litert.js`, menghapus alias `CACHE_NAME` yang tak terpakai.
+- **Verifikasi:** `cargo clippy` Linux + `x86_64-pc-windows-gnu` tanpa error, `cargo test` 21/21 lulus (Docker); `verify-cleanup-wasm.mjs`, `verify-speaker-diarization.mjs`, `verify-grade-s-a-b.mjs`, `bench-unit1/2/3` lulus. Assertion string usang di dua skrip verifikasi diperbarui (cache `v14` → pola `v\d+`; factory worker → `hub.js`). `verify-webnn.mjs` masih gagal pada cek `setTimeout` (timeout warmup di `pass2-webnn.js`, sudah ada sebelumnya).
+
+### Ditambahkan & Diuji (LiteRT.js, WebNN GPU FP32, Build whisper.cpp WASM via Docker, & Benchmark Multi-Model Chrome)
+
+#### 1. Engine Pass 2 LiteRT.js (`pass2-litert.js`), WebNN GPU (`pass2-webnn-gpu.js`), & Build GGML WASM (`whisper.js` / `whisper.wasm`) ([SELESAI & TERVERIFIKASI])
+- **Self-Host LiteRT.js (`web/vendor/litert/`):** Memaketkan `@litertjs/core` v2.6.0 (`litert-core.mjs`, `wasm-utils.mjs`, `version.json`, dan 8 berkas WASM) bebas CDN serta menambahkan MIME `.tflite` di `scripts/serve.js`.
+- **Adapter `Pass2LiteRtEngine` (`web/src/engines/pass2-litert.js`):** Mendukung akselerator `'webgpu'` (ML Drift) dan `'wasm'` (XNNPACK), singleton `litertLoadPromise`, validasi ketat `.tflite` (Zero Silent Fallback), serta inferensi Whisper dua-signature (`encode` + loop autoregresif `decode`) dengan `AutoTokenizer` lokal dan pembersihan tensor deterministik di `finally`.
+- **Adapter Terpisah `Pass2WebNnGpuEngine` (`web/src/engines/pass2-webnn-gpu.js`):** Memisahkan jalur `webnn-gpu` dengan `dtype: 'fp32'` (menghindari crash `memory access out of bounds` milik kuantisasi `q4` pada WebNN DirectML) tanpa menyentuh `pass2-webnn.js`.
+- **Build Docker Emscripten `whisper.cpp` (`web/vendor/whisper-cpp/`):** Mengompilasi `whisper.cpp` menjadi `whisper.js` (78,5 KB) dan `whisper.wasm` (1,17 MB) menggunakan image `emscripten/emsdk` (`emcmake cmake` + `em++`), mengaktifkan `Pass2WasmGgmlEngine.available = true`.
+- **Integrasi Hub, Worker, UI, & DevTools (`hub.js`, `readiness.worker.js`, `index.html`, `benchmark.html`, `.vscode/launch.json`):** Mendaftarkan `litert` & `webnn-gpu`, menambahkan profil debug `scripts/serve.js` + Chrome `http://localhost:8085` di `.vscode/launch.json`, serta memperbarui `benchmark.html` untuk menguji model opsional (`whisper-tiny`, `whisper-base`, `.tflite` `i8`/`f32`) dengan `avgDecodeMs` aktual dan timeout terukur.
+
+#### 2. Hasil Benchmark & Peringkat Empiris Chrome (`http://localhost:8085/benchmark.html`, `sample-indonesia-16k.wav` `6,12s`)
+- **Pass 1 (Streaming Live):** Sherpa-ONNX Zipformer2 ID (WASM SIMD 1C) — **RTF `0.152x–0.161x`** (`389–805 ms` TTFT).
+- **Peringkat Pass 2 (Finalizer):**
+  1. **Option A — `pass2-webgpu.js` (`Tiny` & `Base`):** Tiny **RTF `0.366x–0.696x`** (`2.241–4.257 ms`), Base **RTF `0.839x–0.953x`** (`5.134–5.830 ms`), output `"Republik Indonesia Jakarta Surabaya"`.
+  2. **Option F (WebGPU) — `pass2-litert.js` (`whisper_tiny_30s_f32.tflite`):** **RTF `0.306x–0.356x`** (`1.875–2.179 ms`, init `16.337–17.939 ms`), output `"Republik Indonesia Jakarta Surabaya"` *(tercepat secara absolut; varian `i8` ditolak ML Drift WebGPU)*.
+  3. **Option B — `pass2-wasm-simd.js` (`Tiny`):** **RTF `1.049x–1.478x`** (`6.420–9.043 ms`), output `"Republik Indonesia Jakarta, Surabaya. Pancasila."` *(Base: RTF `1.922x–7.526x`, `"Pancasila"`)*.
+  4. **Option D — `pass2-direct-ort.js` (`Base INT8`):** **RTF `1.455x–1.976x`** (`8.901–12.090 ms`), output `"Panja Sila"`.
+  5. **Option F (WASM) — `pass2-litert.js` (`whisper_tiny_30s_i8.tflite`):** **RTF `3.245x–3.605x`** (`19.856–22.056 ms`), output `"Republik Indonesia Jakarta Surabaya"`.
+  6. **Option C2 — `pass2-webnn-gpu.js` (`Tiny FP32`):** **RTF `1.280x`** (`7.835 ms`, init `127.569 ms` saat uji terisolasi; timeout `>180s` di dalam suite gabungan), output `"Republik Indonesia Jakarta Surabaya"`.
+  7. **Option E — `pass2-wasm-ggml.js` (`Base Q8_0`):** Init tercepat Base (**`3.145–4.706 ms`**) dan akurasi terbaik (**`"republik indonesia jakarta surabaya pancasila"`**), decode **`79.455–91.568 ms` (`RTF 12.985x–14.965x`)** karena build CMake Emscripten memakai jalur GGML generik.
+  8. **Option C — `pass2-webnn.js` (`NPU OS-DirectML`):** Gagal (`init timeout >180s` / `memory access out of bounds`) akibat partisi graf dinamis KV-cache Whisper di NPU DirectML.
+
+### Ditambahkan (Speaker Diarization CAM++ & Same-Speaker Queue Coalescing — Verifikasi Whitebox 5 Gate)
+
+#### Implementasi `SpeakerDiarizer` (`speaker-diarizer.js`), Same-Speaker Queue Coalescing (`asr-worker.js`, `onnx-runner.js`), & Sub-Speaker UI Badges (`app.js`, `transcript-view.js`, `sw.js`) ([SELESAI & TERVERIFIKASI])
+- **Kaldi Fbank-80 & Utterance-Level CMN (`computeKaldiFbank80` di `web/src/engines/speaker-diarizer.js`):**
+  - Ekstraksi fitur 80-bin Mel filterbank standar Kaldi (16 kHz, window 25ms/400 sampel, shift 10ms/160 sampel, DC offset removal, pre-emphasis `0.97`, Povey windowing, 512-pt Radix-2 Cooley-Tukey FFT) ditambah *Utterance-level Cepstral Mean Normalization (CMN)*.
+- **C-ABI ONNX Speaker Embedding & Online Cosine Centroid Clustering (`SpeakerDiarizer`):**
+  - Menjalankan model lokal `dist/models/speaker-embedding/campplus.onnx` (`3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx`, 28,23 MB, Lisensi Apache-2.0, dimensi embedding `512`) di atas `ort-wasm-simd-threaded.jsep.mjs` C-ABI (`_OrtCreateSession`, `_OrtRun`).
+  - Pemisahan pembicara terisolasi per kanal fisik (`Anda · P1`, `Anda · P2` vs `Tab 1 · P1`..`P6`) dengan *Cosine Similarity* (`threshold = 0.52`), adaptasi centroid *Exponential Moving Average* (`alpha = 0.20`), dan proteksi kalimat pendek (`< 1,2s`) agar tidak membuat pembicara baru palsu.
+- **Same-Speaker Queue Coalescing (`web/src/asr-worker.js` & `web/src/onnx-runner.js`):**
+  - Identifikasi pembicara di depan antrean (*front-of-queue tagging*) sebelum masuk ke antrean transkripsi Whisper.
+  - Menggabungkan otomatis potongan audio berturut-turut di `pendingQueue` jika berasal dari pembicara yang sama (`tail.resolvedSpeaker === resolvedSpeaker`) dan total durasi `<= 9,0 detik`, menghemat eksekusi berulang Encoder 30-detik Whisper saat percakapan cepat.
+- **UI Sub-Speaker Badges & Service Worker (`web/src/app.js`, `web/src/components/transcript-view.js`, `web/sw.js`):**
+  - Penambahan palet warna pembeda per sub-pembicara (`.spk-you-p1`..`p3`, `.spk-remote-p1`..`p4`) melalui `_resolveSpeakerClass()`, reset daftar pembicara saat sesi mulai/berhenti (`resetSpeakers()`), dan pembaruan cache Service Worker ke `catetin-pwa-v14`.
+- **Hasil Verifikasi Whitebox 5 Gate (`scratch/verify-speaker-diarization.mjs` — 100% PASS):**
+  - **Gate 1 (Kaldi Fbank-80 & CMN):** 610 frame × 80 bin pada `sample-indonesia-16k.wav` (6,12s), bebas `NaN`/`Infinity`, rata-rata CMN per bin `6,467e-8` (`< 1e-4`).
+  - **Gate 2 (Real ONNX C-ABI `campplus.onnx`):** Dimensi 512, L2-norm `1.000000`, `cosineSimilarity` pembicara sama `0.7445` (`>= 0.65`) vs pembicara beda `0.1369` (`< 0.40`), serta *Zero Silent Fallback* terverifikasi.
+  - **Gate 3 (Multi-Speaker Clustering & Isolasi Kanal):** Urutan `Tab 1 · P1` $\rightarrow$ `Tab 1 · P2` $\rightarrow$ `Tab 1 · P1` $\rightarrow$ `Tab 1 · P2` akurat, kalimat pendek `0,5s` tidak memicu `P3` palsu, dan kanal `Anda · P1` terisolasi penuh.
+  - **Gate 4 (Same-Speaker Queue Coalescing & UI):** Penggabungan antrean pembicara sama (`2,0s + 3,0s = 5,0s`, `coalesced: true`), penolakan penggabungan untuk pembicara berbeda atau durasi `> 9,0s`.
+  - **Gate 5 (Zero-Mock & Zero-Leak Audit):** 0 `Math.random()`, 0 `catch {}` kosong, dan pembebasan seluruh pointer WASM di `finally` & `dispose()`.
+
+### Dioptimalkan & Dikeraskan (Optimasi Bottleneck Grade S, A, & B — Verifikasi Independen Whitebox & Benchmark)
+
+#### Optimasi Bottleneck Grade S, A, & B: Multi-Threading Direct ORT, Streaming GGML Heap 16MB, Isolasi Worker Readiness, & Migrasi AudioWorklet ([SELESAI & TERVERIFIKASI])
+- **Grade S: Peningkatan Multi-Threading (4T) & Persistent Heap Pointers pada `Pass2DirectOrtEngine` (`pass2-direct-ort.js`):**
+  - Parameter `this.threads` diteruskan ke `ortWasmFactory({ numThreads: this.threads })` dan `_OrtInit(this.threads, 3)`.
+  - Pra-alokasi pointer runtime struktur C-ABI 1x saat inisialisasi (`_allocateRuntimeStructures()`): `melDimsPtr`, `melDataPtr` (80×3000 float), `cacheDimsPtr`, `kCachePtr` (6×1×448×512 float), `vCachePtr`, `offsetDimsPtr`, `offsetDataPtr`, `step1TokenDataPtr`, `infoPtr`, serta array input/output name & value.
+  - Mengeliminasi alokasi berulang per-inferensi dan double-free di `transcribe()`, dengan pembersihan pointer deterministik pada `dispose()`.
+  - **Hasil Benchmark Empiris Sebelum vs Sesudah (`sample-indonesia-16k.wav` 6,12 detik):**
+    * Baseline Sebelum (1 thread, dynamic allocations): Latensi **6.945 ms**, Mel **200 ms**, Decode **6.745 ms**, RTF **1.135x**.
+    * Sesudah (4 threads SIMD, persistent heap pointers):
+      - Run 1 (Cold): Latensi **2.885 ms**, Mel **184 ms**, Decode **2.701 ms**, RTF **0.472x** (Speedup: **2.41x**).
+      - Run 2 (Warm): Latensi **3.671 ms**, Mel **154 ms**, Decode **3.517 ms**, RTF **0.600x** (Speedup: **1.89x**).
+    * Akurasi transkripsi: 100% konsisten (`"Republik Indonesia Jakarta Surabaya"`).
+
+- **Grade B: Direct WASM Heap Streaming 16MB Chunk pada `Pass2WasmGgmlEngine._streamModelIntoWasmHeap` (`pass2-wasm-ggml.js`):**
+  - Menggantikan pemuatan biner monolitik 252 MB yang menggandakan memori (buffer Node/ArrayBuffer -> heap WASM).
+  - Aliran chunk 16 MB (`16 * 1024 * 1024`) langsung ke `this.wasm.HEAPU8` dengan progress callback loaded/total bertahap.
+  - **Hasil Benchmark Empiris Sebelum vs Sesudah (`ggml-small-id-q8_0.bin` 252,21 MB / 264.464.624 bytes):**
+    * Baseline Sebelum: Waktu pemuatan **4.146,71 ms**, Throughput **60,82 MB/s**.
+    * Sesudah: Waktu pemuatan **541,96 ms**, Throughput **465,37 MB/s** (Peningkatan throughput: **7.65x**, 17 event progress terpantau, 100% byte-exact matching verifikasi head & tail 4KB).
+
+- **Grade A: Isolasi Worker Readiness Test (`readiness.worker.js`, `hub.js`):**
+  - Pendaftaran engine `'direct-ort'` dan `'webnn'` pada `readiness.worker.js` dengan penanganan instansiasi dan error yang jujur.
+  - Koordinator `hub.js` kini menguji kesiapan `direct-ort` di dalam worker thread terisolasi (`runModelTestInWorker`), mencegah pengujian micro-benchmark ONNX Runtime memblokir antarmuka pengguna (main thread UI).
+
+- **Grade A: Migrasi Audio Capture Pipeline ke `AudioWorklet` (`audio-capture.worklet.js`, `audio-engine.js`, `sw.js`):**
+  - Implementasi `CatetinCaptureProcessor` di `web/src/workers/audio-capture.worklet.js` yang beroperasi pada audio rendering thread berprioritas tinggi.
+  - Pola ping-pong double-buffering 2 × `Float32Array(4096)` tanpa alokasi baru per audio tick (`process(inputs)`), memicu tepat 1x `postMessage` per 32 quantum (4096 sampel).
+  - Integrasi `AudioWorkletNode` di `audio-engine.js` (`_setupStreamPipeline`) dengan fallback otomatis ke `ScriptProcessorNode` jika Worklet tidak tersedia.
+  - Pendaftaran aset worklet ke daftar cache Service Worker offline (`sw.js`).
+
+- **Hasil Verifikasi Whitebox Empiris Empat Gate (`scratch/verify-grade-s-a-b.mjs`):**
+  - **Gate 1 (Static Anti-Mock & Architecture Check — 100% PASS):** 0% mock, bebas `Math.random()`, bebas timer tiruan `setTimeout`, bebas dummy return string, bebas blok `catch {}` kosong pada 7 berkas sasaran; penerusan `this.threads`, persistensi alokasi pointer C-ABI, pendaftaran worker, streaming GGML, dan registrasi worklet terverifikasi.
+  - **Gate 2 (Grade S & B Benchmark Direct ORT — 100% PASS):** 4 threads SIMD, init latency 4.283 ms, Run 1 2.885 ms (RTF 0.472x), Run 2 3.671 ms (RTF 0.600x), transkripsi akurat `"Republik Indonesia Jakarta Surabaya"`, dan lifecycle `dispose()` bersih.
+  - **Gate 3 (Grade B Streaming Benchmark GGML — 100% PASS):** Model 252,21 MB streaming ke heap dalam 541,96 ms (throughput 465,37 MB/s vs baseline 60,82 MB/s, speedup 7.65x), 17 event progress, dan integritas 4KB head/tail 100% presisi.
+  - **Gate 4 (Grade A Worker Readiness & AudioWorklet Processor — 100% PASS):** Instansiasi worker valid untuk direct-ort dan webnn; simulasi worklet 32 quantum × 128 sampel memicu tepat 1x postMessage dengan data identik dan switching pool buffer zero-allocation.
+
+### Ditambahkan & Dioptimalkan (Implementasi Adapter W3C WebNN DirectML, WASM-GGML, Direct ORT, & Verifikasi Matriks)
+
+#### Implementasi Adapter `Pass2WebNnEngine` (`pass2-webnn.js`) & Integrasi Koordinator `Pass2Hub` (`hub.js`, `index.html`) ([SELESAI & TERVERIFIKASI])
+- **Arsitektur W3C WebNN API & Akselerator OS Native DirectML:**
+  - Implementasi adapter penuh `Pass2WebNnEngine` di `web/src/engines/pass2-webnn.js` yang memanfaatkan antarmuka standar W3C WebNN (`navigator.ml.createContext`).
+  - Probing akselerator perangkat keras secara bertingkat: memprioritaskan NPU (`deviceType: 'npu'`, `powerPreference: 'low-power'`) untuk efisiensi daya maksimal, lalu GPU DirectML (`deviceType: 'gpu'`, `powerPreference: 'high-performance'`).
+  - Siklus hidup konteks terkelola secara deterministik dengan pemanggilan `destroy()` pada `mlContext` saat pelepasan engine (`dispose()`).
+- **Fast Mel Spectrogram Pipeline (WebGPU & CPU Fallback):**
+  - Integrasi ekstraktor Mel cepat: memanfaatkan `WebGpuMelExtractor` jika WebGPU tersedia di browser, atau fallback otomatis ke `computeCpuMelSpectrogram` murni CPU.
+  - Menghasilkan representasi tensor `[1, 80, 3000]` yang kompatibel 1:1 dengan spesifikasi Whisper dan pipeline dekoding.
+- **Integrasi Koordinator `Pass2Hub` & Antarmuka Pengguna (`hub.js`, `index.html`):**
+  - Pendaftaran engine `'webnn'` pada daftar kandidat pengujian kesiapan (`candidateEngines`) di `Pass2Hub`.
+  - Pembobotan prioritas perangkat keras `'webnn': 2` (setara dengan `webgpu`) dalam pemilihan engine rekomendasi otomatis (`computeRecommendation()`).
+  - Penambahan opsi pemilihan manual di antarmuka modal pengaturan `web/index.html`: `<option value="webnn">WebNN (OS DirectML / NPU Native - Butuh Flag WebNN)</option>`.
+- **Hasil Verifikasi Whitebox Empiris Tiga Gate (`scratch/verify-webnn.mjs`):**
+  - **Gate 1 (Anti-Mock & Static Contract Check — 100% PASS):** 0% mock, bebas `Math.random()`, bebas timer tiruan `setTimeout`, bebas dummy return string, bebas blok `catch {}` kosong, penggunaan `navigator.ml.createContext`, `computeCpuMelSpectrogram`, dan `WebGpuMelExtractor` valid, serta integrasi `hub.js` dan `index.html` terverifikasi.
+  - **Gate 2 (Zero Silent Fallback Lingkungan Tanpa `navigator.ml` — 100% PASS):** Deteksi `isWebNnSupported() === false` di lingkungan tanpa API WebNN (Node.js); penolakan jujur saat pemanggilan `init()` untuk varian model Whisper Tiny, Base, dan Small dengan pesan error eksplisit yang memuat `navigator.ml` dan `Zero Silent Fallback aktif`, serta status `available === false` dan `isReady === false`.
+  - **Gate 3 (DirectML Context Probe & Lifecycle Validation — 100% PASS):** Probing bertingkat NPU (`webnn-npu` / `NPU (OS-DirectML)`) dan GPU (`webnn-gpu` / `GPU (OS-DirectML)`) berhasil dan memanggil `destroy()` saat `dispose()`; penolakan jujur tanpa fallback tersembunyi ke CPU/WASM saat driver NPU/GPU tidak tersedia (`NotSupportedError`).
 
 #### Implementasi Adapter C-ABI `Pass2WasmGgmlEngine` (`pass2-wasm-ggml.js`), Endpoint `.bin` (`scripts/serve.js`), & Skrip Kompilasi Emscripten (`scripts/build-whisper-wasm.ps1`) ([SELESAI & TERVERIFIKASI])
 - **Arsitektur C-ABI whisper.cpp WebAssembly SIMD:**

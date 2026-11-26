@@ -19,7 +19,8 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
   '.wav': 'audio/wav',
   '.data': 'application/octet-stream',
-  '.bin': 'application/octet-stream'
+  '.bin': 'application/octet-stream',
+  '.tflite': 'application/octet-stream'
 };
 
 const server = http.createServer((req, res) => {

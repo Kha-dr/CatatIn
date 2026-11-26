@@ -12,8 +12,6 @@ pub struct ModelPreset {
     pub id: &'static str,
     pub display_name: &'static str,
     pub description: &'static str,
-    #[allow(dead_code)]
-    pub is_transducer: bool,
     pub subfolder: &'static str,
     pub files: &'static [(&'static str, &'static str)],
 }
@@ -23,7 +21,6 @@ pub static TRANSDUCER_PRESETS: &[ModelPreset] = &[
         id: "zipformer2-id",
         display_name: "Zipformer2 Indonesian (spacewave-id)",
         description: "Streaming RNN-T INT8 (< 50ms, Bahasa Indonesia)",
-        is_transducer: true,
         subfolder: "sherpa-onnx-streaming-zipformer2-id",
         files: &[
             ("tokens.txt", "https://huggingface.co/spacewave/sherpa-onnx-streaming-zipformer2-id/resolve/main/tokens.txt"),
@@ -36,7 +33,6 @@ pub static TRANSDUCER_PRESETS: &[ModelPreset] = &[
         id: "zipformer-en",
         display_name: "Zipformer English (csukuangfj/en)",
         description: "Streaming RNN-T INT8 (< 50ms, English)",
-        is_transducer: true,
         subfolder: "sherpa-onnx-streaming-zipformer-en-2023-06-26",
         files: &[
             ("tokens.txt", "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/main/tokens.txt"),
@@ -52,7 +48,6 @@ pub static WHISPER_PRESETS: &[ModelPreset] = &[
         id: "base",
         display_name: "Whisper Base",
         description: "~160 MB | DirectML GPU / CPU INT8 (Fast, recommended for meetings)",
-        is_transducer: false,
         subfolder: "sherpa-onnx-whisper-base",
         files: &[
             ("base-tokens.txt", "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-tokens.txt"),
@@ -64,7 +59,6 @@ pub static WHISPER_PRESETS: &[ModelPreset] = &[
         id: "medium",
         display_name: "Whisper Medium",
         description: "~980 MB | DirectML GPU / CPU INT8 (High accuracy multilingual & technical terms)",
-        is_transducer: false,
         subfolder: "sherpa-onnx-whisper-medium",
         files: &[
             ("medium-tokens.txt", "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/resolve/main/medium-tokens.txt"),
@@ -76,7 +70,6 @@ pub static WHISPER_PRESETS: &[ModelPreset] = &[
         id: "small",
         display_name: "Whisper Small",
         description: "~480 MB | DirectML GPU / CPU INT8 (Balanced speed and precision)",
-        is_transducer: false,
         subfolder: "sherpa-onnx-whisper-small",
         files: &[
             ("small-tokens.txt", "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt"),
@@ -88,7 +81,6 @@ pub static WHISPER_PRESETS: &[ModelPreset] = &[
         id: "tiny",
         display_name: "Whisper Tiny",
         description: "~75 MB | DirectML GPU / CPU INT8 (Ultra lightweight)",
-        is_transducer: false,
         subfolder: "sherpa-onnx-whisper-tiny",
         files: &[
             ("tiny-tokens.txt", "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-tokens.txt"),
@@ -100,7 +92,6 @@ pub static WHISPER_PRESETS: &[ModelPreset] = &[
         id: "turbo",
         display_name: "Whisper Large-v3-Turbo",
         description: "~550 MB | DirectML GPU / CPU INT8 (Fast large model)",
-        is_transducer: false,
         subfolder: "sherpa-onnx-whisper-turbo",
         files: &[
             ("turbo-tokens.txt", "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-turbo/resolve/main/turbo-tokens.txt"),

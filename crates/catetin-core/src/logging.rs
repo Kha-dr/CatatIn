@@ -2,14 +2,12 @@ use anyhow::{Context, Result};
 use log::{Level, LevelFilter, Metadata, Record};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config::AppConfig;
 
-/// Path of the currently active log file.
-static LOG_FILE_PATH: OnceLock<PathBuf> = OnceLock::new();
 static STDERR_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Enable or disable echoing log messages to stderr at runtime (e.g. disable during full-screen TUI).
@@ -71,14 +69,13 @@ impl log::Log for CatetinLogger {
 /// completely eliminating screen flicker and cursor destruction in terminal / TUI mode.
 pub fn init_logger(config: &AppConfig, enable_stderr: bool) -> Result<PathBuf> {
     let mut log_dir = config.log_dir.clone();
-    if !log_dir.exists() {
-        if let Err(_) = std::fs::create_dir_all(&log_dir) {
+    if !log_dir.exists()
+        && std::fs::create_dir_all(&log_dir).is_err() {
             let fallback_dir = PathBuf::from("logs");
             if std::fs::create_dir_all(&fallback_dir).is_ok() {
                 log_dir = fallback_dir;
             }
         }
-    }
 
     let mut log_file_path = log_dir.join("catetin.log");
     let file = match OpenOptions::new().create(true).append(true).open(&log_file_path) {
@@ -93,7 +90,6 @@ pub fn init_logger(config: &AppConfig, enable_stderr: bool) -> Result<PathBuf> {
         }
     };
 
-    let _ = LOG_FILE_PATH.set(log_file_path.clone());
     STDERR_ENABLED.store(enable_stderr, std::sync::atomic::Ordering::Relaxed);
 
     let logger = CatetinLogger {
@@ -111,11 +107,6 @@ pub fn init_logger(config: &AppConfig, enable_stderr: bool) -> Result<PathBuf> {
     log::info!("Model Tier: {}", config.model_tier);
 
     Ok(log_file_path)
-}
-
-/// Retrieve the active log file path if logging has been initialized.
-pub fn get_log_file_path() -> Option<&'static Path> {
-    LOG_FILE_PATH.get().map(|p| p.as_path())
 }
 
 /// Format current UTC time using stdlib without external datetime dependencies.

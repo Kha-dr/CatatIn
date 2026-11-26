@@ -221,19 +221,9 @@ impl AppConfig {
         Ok(())
     }
 
-    /// Check if the configured model tier corresponds to a Sherpa-ONNX Whisper model
-    pub fn is_onnx_tier(&self) -> bool {
-        true
-    }
-
     /// User-friendly display label describing the active model architecture & hardware acceleration
     pub fn model_display_name(&self) -> String {
         format!("Whisper [{}] (Sherpa-ONNX CPU/GPU)", self.model_tier)
-    }
-
-    /// User-friendly display label describing the active transducer model
-    pub fn transducer_display_name(&self) -> String {
-        format!("Transducer [{}] (Sherpa-ONNX <50ms)", self.transducer_model)
     }
 
     /// User-friendly display label for ASR Audio transcription language

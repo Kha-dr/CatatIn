@@ -107,14 +107,6 @@ impl LocaleCatalog {
         // 4. Return the key itself as safe fallback
         key.to_string()
     }
-
-    /// List all registered language codes
-    pub fn available_languages(&self) -> Vec<(&str, &str)> {
-        self.bundles
-            .values()
-            .map(|b| (b.code.as_str(), b.name.as_str()))
-            .collect()
-    }
 }
 
 /// Global lazy-initialized locale catalog
@@ -133,21 +125,14 @@ fn global_catalog() -> &'static RwLock<LocaleCatalog> {
     })
 }
 
-/// Explicitly trigger auto-loading locales from a specific folder
-pub fn auto_load_locales<P: AsRef<Path>>(dir: P) -> usize {
-    if let Ok(mut lock) = global_catalog().write() {
-        lock.auto_load_from_dir(dir)
-    } else {
-        0
-    }
-}
-
 /// Supported user interface and speech recognition prompt languages.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum UiLanguage {
     /// Bahasa Indonesia (default: "Tolong catetin rapat ini ya!")
     #[serde(alias = "id", alias = "indonesian", alias = "in")]
+    #[default]
     Indonesian,
 
     /// English
@@ -158,11 +143,6 @@ pub enum UiLanguage {
     Custom(String),
 }
 
-impl Default for UiLanguage {
-    fn default() -> Self {
-        UiLanguage::Indonesian
-    }
-}
 
 impl UiLanguage {
     /// Parse language from ISO 639-1 code or common name.

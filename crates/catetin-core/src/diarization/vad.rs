@@ -174,7 +174,7 @@ impl SpeechSegmenter {
     /// Normalize utterance amplitude to an optimal level for Whisper's log-mel spectrogram
     /// while removing any hardware DC bias and clamping transient spikes outside [-1.0, 1.0].
     fn normalize_utterance(samples: &mut [f32]) {
-        if samples.len() == 0 {
+        if samples.is_empty() {
             return;
         }
         // Remove any DC offset from the microphone ADC
@@ -331,11 +331,7 @@ pub fn is_speech_utterance(samples: &[f32], sample_rate: u32) -> bool {
     }
 
     let peak = samples.iter().fold(0.0f32, |acc, &x| acc.max(x.abs()));
-    if peak < 0.003 {
-        return false;
-    }
-
-    true
+    peak >= 0.003
 }
 
 #[cfg(test)]

@@ -3,19 +3,110 @@
 // Coordinates pluggable Pass 2 engines via Pass2Hub with strict serial execution.
 
 import { Pass2Hub } from './engines/hub.js';
+import { SpeakerDiarizer } from './engines/speaker-diarizer.js';
 
 const hub = new Pass2Hub();
+const diarizer = new SpeakerDiarizer();
+let diarizationEnabled = true;
+let isBusyTranscribing = false;
+let isProcessingQueue = false;
+const pendingQueue = [];
+const MAX_COALESCE_DURATION_S = 9.0;
+
 let currentEngine = 'webgpu';
 let currentModel = 'Xenova/whisper-tiny';
 let currentLanguage = 'id';
 let opQueue = Promise.resolve();
 
+async function processTranscribeQueue() {
+  if (isProcessingQueue) return;
+  isProcessingQueue = true;
+
+  try {
+    while (pendingQueue.length > 0) {
+      const task = pendingQueue.shift();
+      isBusyTranscribing = true;
+
+      if (!hub.activeEngine || !hub.activeEngine.isReady) {
+        self.postMessage({
+          type: 'result',
+          data: {
+            id: task.id,
+            text: '',
+            speaker: task.resolvedSpeaker,
+            timeStr: task.timeStr,
+            error: `Engine Pass 2 (${currentEngine}) belum siap.`,
+            latencyMs: 0,
+            diarizationMs: task.diarizationMs,
+            coalescedCount: task.coalescedCount,
+            audioDurationS: task.durationS,
+            rtf: '0.00'
+          }
+        });
+        continue;
+      }
+
+      const startTime = performance.now();
+
+      try {
+        const res = await hub.transcribe(task.pcm16k, {
+          speaker: task.resolvedSpeaker,
+          timeStr: task.timeStr,
+          language: task.language,
+          contextPrompt: task.contextPrompt,
+          maxNewTokens: 64
+        });
+
+        const latencyMs = res.latencyMs || Math.round(performance.now() - startTime);
+        const rtf = task.durationS > 0 ? (latencyMs / (task.durationS * 1000)).toFixed(2) : '0.00';
+
+        self.postMessage({
+          type: 'result',
+          data: {
+            id: task.id,
+            text: res.text || '',
+            speaker: task.resolvedSpeaker,
+            timeStr: task.timeStr,
+            latencyMs,
+            diarizationMs: task.diarizationMs,
+            coalescedCount: task.coalescedCount,
+            audioDurationS: task.durationS,
+            rtf
+          }
+        });
+      } catch (err) {
+        const latencyMs = Math.round(performance.now() - startTime);
+        console.error('[ASR Worker] Finalize inference error:', err);
+        self.postMessage({
+          type: 'result',
+          data: {
+            id: task.id,
+            text: '',
+            speaker: task.resolvedSpeaker,
+            timeStr: task.timeStr,
+            error: err.message,
+            latencyMs,
+            diarizationMs: task.diarizationMs,
+            coalescedCount: task.coalescedCount,
+            audioDurationS: task.durationS,
+            rtf: '0.00'
+          }
+        });
+      }
+    }
+  } finally {
+    isBusyTranscribing = false;
+    isProcessingQueue = false;
+  }
+}
+
 async function handleMessage(type, data) {
   if (type === 'config') {
-    const { engine, model, language } = data;
+    const { engine, model, language, diarization } = data;
     if (engine) currentEngine = engine;
     if (model) currentModel = model;
     if (language) currentLanguage = language;
+    if (diarization !== undefined) diarizationEnabled = Boolean(diarization);
 
     if (currentModel === 'none') {
       if (hub.activeEngine) {
@@ -62,7 +153,30 @@ async function handleMessage(type, data) {
         type: 'status',
         data: { status: 'error', error: err.message, model: currentModel, engine: currentEngine }
       });
+      return;
     }
+
+    if (currentModel !== 'none' && diarizationEnabled && !diarizer.isReady) {
+      try {
+        await diarizer.init();
+        self.postMessage({
+          type: 'diarization_status',
+          data: { status: 'ready' }
+        });
+      } catch (err) {
+        console.warn('[ASR Worker] Speaker diarizer unavailable:', err);
+        diarizer.isReady = false;
+        self.postMessage({
+          type: 'diarization_status',
+          data: { status: 'unavailable', error: err.message }
+        });
+      }
+    }
+  } else if (type === 'reset_speakers') {
+    if (diarizer && typeof diarizer.resetAll === 'function') {
+      diarizer.resetAll();
+    }
+    pendingQueue.length = 0;
   } else if (type === 'transcribe') {
     const { id, pcm16k, speaker, timeStr, language, durationS, contextPrompt } = data;
     const lang = language || currentLanguage;
@@ -76,57 +190,66 @@ async function handleMessage(type, data) {
       return;
     }
 
-    if (!hub.activeEngine || !hub.activeEngine.isReady) {
-      self.postMessage({
-        type: 'result',
-        data: { id, text: '', speaker, timeStr, error: `Engine Pass 2 (${currentEngine}) belum siap.`, latencyMs: 0, audioDurationS: audioDur, rtf: '0.00' }
-      });
-      return;
+    let resolvedSpeaker = speaker;
+    let diarizationMs = 0;
+
+    if (diarizationEnabled && diarizer.isReady && pcm16k && pcm16k.length >= 5600) {
+      try {
+        const dRes = await diarizer.identifySpeaker(speaker, pcm16k);
+        if (dRes && dRes.speakerLabel) {
+          resolvedSpeaker = dRes.speakerLabel;
+          diarizationMs = dRes.latencyMs || 0;
+        }
+      } catch (err) {
+        console.warn('[ASR Worker] Diarizer identification error:', err);
+      }
     }
 
-    const startTime = performance.now();
+    if (isBusyTranscribing && pendingQueue.length > 0) {
+      const tail = pendingQueue[pendingQueue.length - 1];
+      if (tail.resolvedSpeaker === resolvedSpeaker && (tail.durationS + audioDur) <= MAX_COALESCE_DURATION_S) {
+        const merged = new Float32Array(tail.pcm16k.length + pcm16k.length);
+        merged.set(tail.pcm16k, 0);
+        merged.set(pcm16k, tail.pcm16k.length);
 
-    try {
-      const res = await hub.transcribe(pcm16k, {
-        speaker,
-        timeStr,
-        language: lang,
-        contextPrompt,
-        maxNewTokens: 64
-      });
+        tail.pcm16k = merged;
+        tail.durationS += audioDur;
+        tail.diarizationMs += diarizationMs;
+        tail.coalescedCount = (tail.coalescedCount || 1) + 1;
 
-      const latencyMs = res.latencyMs || Math.round(performance.now() - startTime);
-      const rtf = audioDur > 0 ? (latencyMs / (audioDur * 1000)).toFixed(2) : '0.00';
-
-      self.postMessage({
-        type: 'result',
-        data: {
-          id,
-          text: res.text || '',
-          speaker,
-          timeStr,
-          latencyMs,
-          audioDurationS: audioDur,
-          rtf
-        }
-      });
-    } catch (err) {
-      const latencyMs = Math.round(performance.now() - startTime);
-      console.error('[ASR Worker] Finalize inference error:', err);
-      self.postMessage({
-        type: 'result',
-        data: {
-          id,
-          text: '',
-          speaker,
-          timeStr,
-          error: err.message,
-          latencyMs,
-          audioDurationS: audioDur,
-          rtf: '0.00'
-        }
-      });
+        self.postMessage({
+          type: 'result',
+          data: {
+            id,
+            text: '',
+            speaker: resolvedSpeaker,
+            timeStr,
+            latencyMs: diarizationMs,
+            diarizationMs,
+            audioDurationS: audioDur,
+            rtf: '0.00',
+            coalesced: true,
+            coalescedInto: tail.id
+          }
+        });
+        return;
+      }
     }
+
+    pendingQueue.push({
+      id,
+      pcm16k,
+      speaker,
+      resolvedSpeaker,
+      timeStr,
+      language: lang,
+      durationS: audioDur,
+      contextPrompt,
+      diarizationMs,
+      coalescedCount: 1
+    });
+
+    processTranscribeQueue();
   }
 }
 

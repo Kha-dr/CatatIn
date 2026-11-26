@@ -117,7 +117,9 @@ export class Pass2Engine {
         error: null
       };
     } catch (err) {
-      try { await this.dispose(); } catch (_) {}
+      try { await this.dispose(); } catch (disposeErr) {
+        console.warn(`[${this.id}] dispose gagal setelah testHardware error:`, disposeErr);
+      }
       return {
         engineId: this.id,
         engineName: this.name,

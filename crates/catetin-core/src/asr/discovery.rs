@@ -76,11 +76,10 @@ pub fn inspect_directory(dir: &Path) -> Option<DiscoveredModel> {
                         if name.contains("int8") || decoder.is_none() {
                             decoder = Some(path);
                         }
-                    } else if name.contains("joiner") {
-                        if name.contains("int8") || joiner.is_none() {
+                    } else if name.contains("joiner")
+                        && (name.contains("int8") || joiner.is_none()) {
                             joiner = Some(path);
                         }
-                    }
                 }
             }
         }
@@ -265,11 +264,7 @@ pub fn find_transducer_model_files(
 
     // Priority 3: Fallback to first available transducer
     let first = &candidates[0];
-    if let Some(join) = &first.joiner {
-        Some((first.encoder.clone(), first.decoder.clone(), join.clone(), first.tokens.clone()))
-    } else {
-        None
-    }
+    first.joiner.as_ref().map(|join| (first.encoder.clone(), first.decoder.clone(), join.clone(), first.tokens.clone()))
 }
 
 /// Find a Whisper ONNX model matching tier name, model name, or path

@@ -22,9 +22,16 @@ Untuk menjaga context window main agent tetap ringan dan mencegah *context poiso
 3. **Pemisahan Ketat: Implementor ≠ Verifier (Zero-Trust Verification)**:
    - **Dilarang keras** menggunakan subagent yang sama untuk memverifikasi kode yang baru saja ditulisnya sendiri.
    - Setiap batch perubahan **WAJIB** diverifikasi oleh subagent verifikator independen (atau skrip pengujian whitebox Node.js terpisah) dengan cakupan verifikasi yang kecil, spesifik, dan menguji modul asli (bukan mock test) ditambah pemeriksaan `git diff` bahwa tidak ada jalan pintas/mock.
+4. **Audit Final Wajib oleh Main Agent**:
+   - Setelah subagent implementor dan subagent verifikator selesai, **Main Agent WAJIB melakukan verifikasi akhir sendiri** (membaca kode yang diubah, memeriksa `git status` / `git diff`, dan menjalankan ulang skrip tes verifikasi secara langsung) sebelum melaporkan tugas selesai kepada user.
 
 ## 3. Tata Kelola Dokumentasi Proyek
 1. **`CHANGELOG.md` Sebagai Satu-Satunya Arsip Selesai**:
    - Semua fitur, bugfix, dan fase refactoring yang **SUDAH SELESAI & TERVERIFIKASI** wajib dicatat di [`CHANGELOG.md`](./CHANGELOG.md).
 2. **`Refactoring.md` & `Rencana.md` Tetap Ramping**:
    - Hapus rincian item yang sudah selesai dari [`Refactoring.md`](./Refactoring.md) dan [`Rencana.md`](./Rencana.md) segera setelah terverifikasi dan dipindahkan ke `CHANGELOG.md`. Kedua dokumen tersebut hanya boleh menyimpan prinsip arsitektur aktif dan backlog yang belum dikerjakan.
+
+## 4. Gaya Komunikasi (Lugas, Teknis, Anti-AI-Slop)
+1. **Tanpa Jargon Berlebihan / AI Slop**:
+   - Gunakan bahasa sederhana, langsung ke inti teknis, dan terukur.
+   - Hindari istilah pemasaran/buzzword yang tidak perlu dan mengotori konteks (*context poisoning*). Jika menjelaskan hal teknis, sebutkan langsung nama berkas, fungsi, ukuran data, atau angka waktunya.

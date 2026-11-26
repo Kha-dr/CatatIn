@@ -315,25 +315,25 @@ pub fn run_interactive_wizard(config: &mut AppConfig, config_file_display: &str)
                         let _ = io::stdout().flush();
                         download_transducer_by_name(&config.model_dir, &config.transducer_model)?;
                     }
-                    print!("\x1b[?25h\n");
+                    println!("\x1b[?25h");
                     let _ = io::stdout().flush();
                     return Ok(ConfigMenuAction::StartMeeting);
                 } else if selected == 12 {
                     config.save()?;
-                    print!("\x1b[?25h\n");
+                    println!("\x1b[?25h");
                     let _ = io::stdout().flush();
                     println!("============================================================");
                     println!("  [✓] Konfigurasi berhasil disimpan ke: {}", config_file_display);
                     println!("============================================================");
                     return Ok(ConfigMenuAction::Exit);
                 } else if selected == 13 {
-                    print!("\x1b[?25h\n");
+                    println!("\x1b[?25h");
                     let _ = io::stdout().flush();
                     return Ok(ConfigMenuAction::Exit);
                 }
             }
             kb::Key::Escape | kb::Key::Char('q') | kb::Key::Char('Q') => {
-                print!("\x1b[?25h\n");
+                println!("\x1b[?25h");
                 let _ = io::stdout().flush();
                 return Ok(ConfigMenuAction::Exit);
             }
@@ -350,13 +350,13 @@ pub fn run_interactive_wizard(config: &mut AppConfig, config_file_display: &str)
                     let _ = io::stdout().flush();
                     download_transducer_by_name(&config.model_dir, &config.transducer_model)?;
                 }
-                print!("\x1b[?25h\n");
+                println!("\x1b[?25h");
                 let _ = io::stdout().flush();
                 return Ok(ConfigMenuAction::StartMeeting);
             }
             kb::Key::Char('w') | kb::Key::Char('W') => {
                 config.save()?;
-                print!("\x1b[?25h\n");
+                println!("\x1b[?25h");
                 let _ = io::stdout().flush();
                 println!("============================================================");
                 println!("  [✓] Konfigurasi berhasil disimpan ke: {}", config_file_display);

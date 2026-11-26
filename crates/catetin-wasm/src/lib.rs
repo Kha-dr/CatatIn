@@ -1,9 +1,6 @@
 use catetin_core::audio::AudioResampler;
-use catetin_core::diarization::vad::{VoiceActivityDetector, SpeechSegmenter};
-use catetin_core::diarization::clustering::{OnlineSpeakerClusterer, cosine_similarity};
-use catetin_core::events::SpeakerId;
+use catetin_core::diarization::vad::SpeechSegmenter;
 use catetin_core::asr::{is_hallucination, format_utterance};
-use catetin_core::asr::transducer::ipa_phonemes_to_indonesian;
 
 // ============================================================================
 // 1. Audio Resampler (Pure C-ABI, Zero External Imports)
@@ -45,34 +42,7 @@ pub unsafe extern "C" fn catetin_resampler_process(
 // ============================================================================
 
 #[no_mangle]
-pub extern "C" fn catetin_vad_new(sample_rate: u32, frame_size: usize) -> *mut VoiceActivityDetector {
-    Box::into_raw(Box::new(VoiceActivityDetector::new(sample_rate, frame_size)))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn catetin_vad_free(ptr: *mut VoiceActivityDetector) {
-    if !ptr.is_null() {
-        drop(Box::from_raw(ptr));
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn catetin_vad_process_frame(
-    ptr: *mut VoiceActivityDetector,
-    frame_ptr: *const f32,
-    frame_len: usize,
-) -> i32 {
-    if ptr.is_null() || frame_ptr.is_null() || frame_len == 0 {
-        return 0;
-    }
-    let vad = &mut *ptr;
-    let frame = std::slice::from_raw_parts(frame_ptr, frame_len);
-    if vad.process_frame(frame) { 1 } else { 0 }
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn catetin_vad_frame_rms(
-    ptr: *const VoiceActivityDetector,
     frame_ptr: *const f32,
     frame_len: usize,
 ) -> f32 {
@@ -80,12 +50,8 @@ pub unsafe extern "C" fn catetin_vad_frame_rms(
         return 0.0;
     }
     let frame = std::slice::from_raw_parts(frame_ptr, frame_len);
-    if !ptr.is_null() {
-        (&*ptr).frame_rms(frame)
-    } else {
-        let sum_sq: f32 = frame.iter().map(|&x| x * x).sum();
-        (sum_sq / frame.len() as f32).sqrt()
-    }
+    let sum_sq: f32 = frame.iter().map(|&x| x * x).sum();
+    (sum_sq / frame.len() as f32).sqrt()
 }
 
 // ============================================================================
@@ -154,69 +120,7 @@ pub unsafe extern "C" fn catetin_segmenter_is_speaking(ptr: *const SpeechSegment
 }
 
 // ============================================================================
-// 4. Speaker Diarization & Clustering (Pure C-ABI)
-// ============================================================================
-
-#[no_mangle]
-pub extern "C" fn catetin_clusterer_new(threshold: f32, momentum: f32) -> *mut OnlineSpeakerClusterer {
-    Box::into_raw(Box::new(OnlineSpeakerClusterer::new(threshold, momentum)))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn catetin_clusterer_free(ptr: *mut OnlineSpeakerClusterer) {
-    if !ptr.is_null() {
-        drop(Box::from_raw(ptr));
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn catetin_clusterer_identify(
-    ptr: *mut OnlineSpeakerClusterer,
-    emb_ptr: *const f32,
-    emb_len: usize,
-) -> i32 {
-    if ptr.is_null() || emb_ptr.is_null() || emb_len == 0 {
-        return -1;
-    }
-    let clusterer = &mut *ptr;
-    let emb = std::slice::from_raw_parts(emb_ptr, emb_len);
-    match clusterer.identify_or_register(emb) {
-        SpeakerId::LocalUser => 0,
-        SpeakerId::Remote(id) => (id + 1) as i32,
-        SpeakerId::InPerson(id) => (id + 1) as i32,
-        SpeakerId::Unknown => -1,
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn catetin_clusterer_count(ptr: *const OnlineSpeakerClusterer) -> usize {
-    if ptr.is_null() { return 0; }
-    (&*ptr).speaker_count()
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn catetin_clusterer_reset(ptr: *mut OnlineSpeakerClusterer) {
-    if !ptr.is_null() {
-        (&mut *ptr).reset();
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn catetin_cosine_similarity(
-    a_ptr: *const f32,
-    b_ptr: *const f32,
-    len: usize,
-) -> f32 {
-    if a_ptr.is_null() || b_ptr.is_null() || len == 0 {
-        return 0.0;
-    }
-    let a = std::slice::from_raw_parts(a_ptr, len);
-    let b = std::slice::from_raw_parts(b_ptr, len);
-    cosine_similarity(a, b)
-}
-
-// ============================================================================
-// 5. Post-Processing: Hallucination Filter & Phoneme Normalizer (Pure C-ABI)
+// 4. Post-Processing: Hallucination Filter (Pure C-ABI)
 // ============================================================================
 
 #[no_mangle]
@@ -263,30 +167,8 @@ pub unsafe extern "C" fn catetin_format_utterance(
     to_copy
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn catetin_ipa_to_indonesian(
-    in_ptr: *const u8,
-    in_len: usize,
-    out_ptr: *mut u8,
-    out_cap: usize,
-) -> usize {
-    if in_ptr.is_null() || out_ptr.is_null() || in_len == 0 || out_cap == 0 {
-        return 0;
-    }
-    let slice = std::slice::from_raw_parts(in_ptr, in_len);
-    let text = match std::str::from_utf8(slice) {
-        Ok(t) => t,
-        Err(_) => return 0,
-    };
-    let converted = ipa_phonemes_to_indonesian(text);
-    let bytes = converted.as_bytes();
-    let to_copy = bytes.len().min(out_cap);
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_ptr, to_copy);
-    to_copy
-}
-
 // ============================================================================
-// 6. Memory Allocation Helpers for JS-WASM Zero-Copy Interop
+// 5. Memory Allocation Helpers for JS-WASM Zero-Copy Interop
 // ============================================================================
 
 #[no_mangle]

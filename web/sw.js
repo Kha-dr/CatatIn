@@ -1,6 +1,5 @@
 // sw.js - Service Worker for Catetin PWA Offline Caching
-const CACHE = 'catetin-pwa-v12';
-const CACHE_NAME = CACHE;
+const CACHE = 'catetin-pwa-v15';
 const ASSETS = [
   './',
   './index.html',
@@ -11,15 +10,19 @@ const ASSETS = [
   './src/audio-engine.js',
   './src/onnx-runner.js',
   './src/asr-worker.js',
+  './src/workers/audio-capture.worklet.js',
   './src/workers/readiness.worker.js',
   './src/engines/pass2-interface.js',
   './src/engines/pass2-webgpu.js',
   './src/engines/pass2-wasm-simd.js',
   './src/engines/pass2-webnn.js',
+  './src/engines/pass2-webnn-gpu.js',
+  './src/engines/pass2-litert.js',
   './src/engines/hub.js',
   './src/engines/mel-spectrogram.js',
   './src/engines/pass2-direct-ort.js',
   './src/engines/pass2-wasm-ggml.js',
+  './src/engines/speaker-diarizer.js',
   './src/sherpa/sherpa-transducer-worker.js',
   './src/sherpa/sherpa-onnx-wasm-main-asr.js',
   './src/sherpa/sherpa-onnx-asr.js',

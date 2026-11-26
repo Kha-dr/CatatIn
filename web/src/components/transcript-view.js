@@ -84,10 +84,17 @@ export class TranscriptView extends HTMLElement {
         color: #38bdf8;
         font-weight: 700;
       }
+      .spk-you-p1 { color: #38bdf8; }
+      .spk-you-p2 { color: #818cf8; }
+      .spk-you-p3 { color: #2dd4bf; }
       .spk-remote {
         color: #fbbf24;
         font-weight: 700;
       }
+      .spk-remote-p1 { color: #fbbf24; }
+      .spk-remote-p2 { color: #f472b6; }
+      .spk-remote-p3 { color: #a78bfa; }
+      .spk-remote-p4 { color: #34d399; }
       .turn-text {
         font-size: 0.95rem;
         color: #e5e5e5;
@@ -126,9 +133,19 @@ export class TranscriptView extends HTMLElement {
     this.shadowRoot.appendChild(this.feed);
   }
 
+  _resolveSpeakerClass(speaker) {
+    const s = (speaker || '').toLowerCase();
+    const isYou = s.includes('anda') || s.includes('you');
+    const baseClass = isYou ? 'spk-you' : 'spk-remote';
+    const match = speaker ? speaker.match(/\bP([1-6])\b/i) : null;
+    if (match) {
+      return `${baseClass} ${baseClass}-p${match[1]}`;
+    }
+    return baseClass;
+  }
+
   setLiveTurn(speaker, durationS, partialText = null) {
-    const isYou = speaker.toLowerCase().includes('anda') || speaker.toLowerCase().includes('you');
-    const spkClass = isYou ? 'spk-you' : 'spk-remote';
+    const spkClass = this._resolveSpeakerClass(speaker);
     const tag = `[${speaker}]`;
     const durStr = durationS > 0 ? ` [${durationS.toFixed(1)}s]` : '';
 
@@ -165,8 +182,7 @@ export class TranscriptView extends HTMLElement {
     const turn = document.createElement('div');
     turn.className = 'turn';
 
-    const isYou = speaker.toLowerCase().includes('anda') || speaker.toLowerCase().includes('you');
-    const spkClass = isYou ? 'spk-you' : 'spk-remote';
+    const spkClass = this._resolveSpeakerClass(speaker);
 
     const nearBottom = (this.feed.scrollHeight - this.feed.scrollTop - this.feed.clientHeight) <= 48;
 

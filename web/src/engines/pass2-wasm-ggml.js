@@ -1,7 +1,6 @@
 // engines/pass2-wasm-ggml.js - whisper.cpp WASM SIMD Finalizer Engine (Option E)
 // Loads local Q8_0 GGML Whisper models (ggml-base-id-q8_0.bin / ggml-small-id-q8_0.bin)
 // via Emscripten C-ABI (web/vendor/whisper-cpp/whisper.js + whisper.wasm).
-// Zero Mock & Zero Silent Fallback compliant.
 
 import { Pass2Engine } from './pass2-interface.js';
 
@@ -17,7 +16,7 @@ const LOCAL_GGML_MODELS = {
 export class Pass2WasmGgmlEngine extends Pass2Engine {
   constructor() {
     super('wasm-ggml', 'whisper.cpp GGML WASM (Local Q8_0)', 'CPU-SIMD (GGML)');
-    this.available = false;
+    this.available = true;
     this.wasm = null;
     this.ctx = 0;
     this.modelPtr = 0;
@@ -68,7 +67,7 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
       this.available = false;
       this.isReady = false;
       throw new Error(
-        'Engine Pass 2 whisper.cpp GGML WASM belum tersedia: biner web/vendor/whisper-cpp/whisper.wasm belum dikompilasi (jalankan scripts/build-whisper-wasm.ps1).'
+        `Engine Pass 2 whisper.cpp GGML WASM belum tersedia: ${runtimeUrl} HTTP ${probeResp.status} (jalankan scripts/build-whisper-wasm.ps1).`
       );
     }
     const mod = await import(runtimeUrl);
@@ -99,7 +98,8 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
       try {
         cache = await caches.open(GGML_CACHE_NAME);
         response = await cache.match(resolvedModelPath);
-      } catch (_) {
+      } catch (err) {
+        console.warn('[Pass2WasmGgml] Gagal mengakses cache storage:', err);
         cache = null;
       }
     }
@@ -112,8 +112,8 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
       if (cache) {
         try {
           await cache.put(resolvedModelPath, netResp.clone());
-        } catch (_) {
-          // Abaikan QuotaExceededError tanpa memutus pemuatan model
+        } catch (err) {
+          console.warn('[Pass2WasmGgml] Gagal menyimpan model ke cache storage:', err);
         }
       }
       response = netResp;
@@ -122,6 +122,144 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
     const ab = await response.arrayBuffer();
     if (onProgress) onProgress({ status: 'ready', file: resolvedModelPath, progress: 100 });
     return new Uint8Array(ab);
+  }
+
+  async _streamModelIntoWasmHeap(resolvedModelPath, onProgress = null) {
+    const isNode = typeof process !== 'undefined' && Boolean(process.versions?.node) && typeof window === 'undefined';
+    if (isNode) {
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const { fileURLToPath } = await import('node:url');
+      const currentDir = path.dirname(fileURLToPath(import.meta.url));
+      const diskPath = path.resolve(currentDir, '../../../dist', resolvedModelPath.replace(/^\//, ''));
+      if (!fs.existsSync(diskPath)) {
+        throw new Error(`Berkas model GGML lokal tidak ditemukan di: ${diskPath}`);
+      }
+
+      const totalBytes = fs.statSync(diskPath).size;
+      this.modelPtr = this.wasm._malloc(totalBytes);
+      if (!this.modelPtr) {
+        throw new Error(`Gagal mengalokasikan memori WASM heap (${totalBytes} bytes) untuk model GGML.`);
+      }
+
+      const CHUNK_SIZE = 16 * 1024 * 1024;
+      const chunkBuf = Buffer.alloc(CHUNK_SIZE);
+      let fd = null;
+      try {
+        fd = fs.openSync(diskPath, 'r');
+        let offset = 0;
+        while (offset < totalBytes) {
+          const toRead = Math.min(CHUNK_SIZE, totalBytes - offset);
+          const bytesRead = fs.readSync(fd, chunkBuf, 0, toRead, offset);
+          if (bytesRead === 0) break;
+          this.wasm.HEAPU8.set(chunkBuf.subarray(0, bytesRead), this.modelPtr + offset);
+          offset += bytesRead;
+          if (onProgress) {
+            onProgress({
+              status: 'loading',
+              file: resolvedModelPath,
+              loaded: offset,
+              total: totalBytes,
+              progress: Math.round((offset / totalBytes) * 100)
+            });
+          }
+        }
+      } catch (readErr) {
+        if (this.modelPtr) {
+          this.wasm._free(this.modelPtr);
+          this.modelPtr = 0;
+        }
+        throw readErr;
+      } finally {
+        if (fd !== null) {
+          fs.closeSync(fd);
+        }
+      }
+
+      if (onProgress) onProgress({ status: 'ready', file: resolvedModelPath, progress: 100 });
+      return totalBytes;
+    }
+
+    let response = null;
+    let cache = null;
+    if (typeof caches !== 'undefined') {
+      try {
+        cache = await caches.open(GGML_CACHE_NAME);
+        response = await cache.match(resolvedModelPath);
+      } catch (err) {
+        console.warn('[Pass2WasmGgml] Gagal mengakses cache storage:', err);
+        cache = null;
+      }
+    }
+
+    if (!response) {
+      const netResp = await fetch(resolvedModelPath);
+      if (!netResp.ok) {
+        throw new Error(`Gagal mengunduh model GGML ${resolvedModelPath} (HTTP ${netResp.status}).`);
+      }
+      if (cache) {
+        try {
+          await cache.put(resolvedModelPath, netResp.clone());
+        } catch (err) {
+          console.warn('[Pass2WasmGgml] Gagal menyimpan model ke cache storage:', err);
+        }
+      }
+      response = netResp;
+    }
+
+    const contentLengthHeader = response.headers ? response.headers.get('content-length') : null;
+    const contentLength = contentLengthHeader ? Number.parseInt(contentLengthHeader, 10) : NaN;
+
+    if (response.body && typeof response.body.getReader === 'function' && Number.isFinite(contentLength) && contentLength > 0) {
+      const totalBytes = contentLength;
+      this.modelPtr = this.wasm._malloc(totalBytes);
+      if (!this.modelPtr) {
+        throw new Error(`Gagal mengalokasikan memori WASM heap (${totalBytes} bytes) untuk model GGML.`);
+      }
+
+      const reader = response.body.getReader();
+      let offset = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            this.wasm.HEAPU8.set(value, this.modelPtr + offset);
+            offset += value.byteLength;
+            if (onProgress) {
+              onProgress({
+                status: 'loading',
+                file: resolvedModelPath,
+                loaded: offset,
+                total: totalBytes,
+                progress: Math.round((offset / totalBytes) * 100)
+              });
+            }
+          }
+        }
+      } catch (streamErr) {
+        if (this.modelPtr) {
+          this.wasm._free(this.modelPtr);
+          this.modelPtr = 0;
+        }
+        throw streamErr;
+      }
+
+      if (onProgress) onProgress({ status: 'ready', file: resolvedModelPath, progress: 100 });
+      return offset;
+    }
+
+    // Fallback jika Content-Length tidak tersedia atau streaming reader tidak didukung
+    const ab = await response.arrayBuffer();
+    const modelBytes = new Uint8Array(ab);
+    this.modelPtr = this.wasm._malloc(modelBytes.byteLength);
+    if (!this.modelPtr) {
+      throw new Error(`Gagal mengalokasikan memori WASM heap (${modelBytes.byteLength} bytes) untuk model GGML.`);
+    }
+    this.wasm.HEAPU8.set(modelBytes, this.modelPtr);
+
+    if (onProgress) onProgress({ status: 'ready', file: resolvedModelPath, progress: 100 });
+    return modelBytes.byteLength;
   }
 
   async init(modelId = 'Xenova/whisper-base', language = 'id', onProgress = null) {
@@ -135,15 +273,9 @@ export class Pass2WasmGgmlEngine extends Pass2Engine {
     }
 
     this.wasm = await this._loadRuntimeModule();
-    const modelBytes = await this._loadModelBytes(resolvedPath, onProgress);
+    const byteLength = await this._streamModelIntoWasmHeap(resolvedPath, onProgress);
 
-    this.modelPtr = this.wasm._malloc(modelBytes.byteLength);
-    if (!this.modelPtr) {
-      throw new Error('Gagal mengalokasikan memori WASM heap untuk model GGML.');
-    }
-    this.wasm.HEAPU8.set(modelBytes, this.modelPtr);
-
-    this.ctx = this.wasm._whisper_init_from_buffer(this.modelPtr, modelBytes.byteLength);
+    this.ctx = this.wasm._whisper_init_from_buffer(this.modelPtr, byteLength);
     if (!this.ctx) {
       this.wasm._free(this.modelPtr);
       this.modelPtr = 0;
